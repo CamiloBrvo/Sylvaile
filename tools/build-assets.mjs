@@ -19,7 +19,7 @@ import { fileURLToPath } from 'node:url';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const BLENDER_DIR = path.join(ROOT, 'blender');
 const BLENDER = process.env.BLENDER || '/Applications/Blender.app/Contents/MacOS/Blender';
-const SCRIPTS = ['butterflies.py', 'trees.py', 'rocks.py', 'plants.py', 'level.py'];
+const SCRIPTS = ['butterflies.py', 'trees.py', 'rocks.py', 'plants.py', 'flowers.py', 'cabin.py', 'level.py'];
 const TRACEBACK = 'Traceback (most recent call last)';
 
 function normalize(name) {
