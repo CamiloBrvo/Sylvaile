@@ -4,14 +4,20 @@
 
 **Un petit jeu 3D contemplatif : tu es un papillon dans une vieille forêt endormie.**
 
-Vole librement, pose-toi sur les troncs, les rochers et les souches, et réveille huit échinacées pour ramener la lumière. Pas de chronomètre, pas d'ennemi : juste la forêt.
+Vole librement, pose-toi où tu veux, et réveille douze grandes fleurs pour ramener la lumière. L'une d'elles attend dans la cabane du garde forestier. Pas de chronomètre, pas d'ennemi : juste la forêt.
 
 ![Vol au-dessus de la clairière](docs/vol.jpg)
+
+![L'intérieur de la cabane du garde forestier](docs/cabane.jpg)
 
 ## Le jeu
 
 - **Trois papillons** au choix : Monarque, Grand Sylvain, Échiquier
-- **Atterrissage libre** sur les arbres, rochers, souches, lanternes et au sol, puis marche à leur surface
+- **Douze fleurs à réveiller**, de quatre espèces : échinacée, coquelicot, tournesol et nénuphar
+- **Une cabane à visiter**, avec son feu de cheminée
+- **Atterrissage libre** sur les arbres, rochers, plantes, lanternes et au sol, puis marche à leur surface
+- **Une météo changeante** : éclaircie, brume, pluie, orage et neige
+- **De quoi s'orienter** : colonnes de lumière, traînée de pollen, boussole et carte
 - **Une forêt qui se réveille** : chaque fleur ouverte rend ses couleurs à la zone qui l'entoure
 - **Ambiance générée en direct** : rayons de soleil, brume, vent, cascade, musique et chants d'oiseaux
 
@@ -39,12 +45,19 @@ Ouvre ensuite http://localhost:5189.
 |---|---|
 | Souris | Orienter le vol |
 | `Z` / `W` / `↑` | Avancer |
-| `S` / `↓` | Freiner |
+| `S` / `↓` | Faire demi-tour |
 | `Q` / `A` / `←` et `D` / `→` | Se pencher |
 | `Espace` et `Ctrl` / `C` | Monter et descendre |
 | `Maj` | Accélérer |
 | `E` ou clic | Se poser, s'envoler |
+| `F` | Suivre le parfum de la fleur la plus proche |
+| `Tab` | Ouvrir la carte |
+| `M` | Changer la météo |
 | `Échap` | Pause |
+
+## Performances
+
+La qualité s'adapte seule à l'ordinateur et baisse si le jeu ralentit. Quatre niveaux (minimale, basse, moyenne, haute) se choisissent aussi dans les réglages. Il faut un navigateur avec WebGL 2.
 
 ## Sous le capot
 
@@ -67,3 +80,5 @@ Le jeu tourne dans le navigateur avec [Three.js](https://threejs.org) et des sha
 | `npm run assets` | Régénère les modèles (Blender 5.3 requis) |
 | `npm run check` | Vérifie les modèles exportés |
 | `npm test` | Joue une partie complète automatiquement (serveur de développement lancé, Chrome requis) |
+| `npm run test:weather` | Vérifie toutes les météos |
+| `npm run test:corners` | Coince le papillon dans les angles et vérifie que rien ne traverse les murs |
