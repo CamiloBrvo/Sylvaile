@@ -6,6 +6,7 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { Pool, cullPools } from './instances.js';
 import { Collision } from './collision.js';
 import { Cave } from './cave.js';
+import { makeFall } from './waterfall.js';
 import { gameMaterial, patch, U, LITE } from './materials.js';
 import { capTexture } from '../game/quality.js';
 
@@ -121,8 +122,8 @@ export async function loadWorld(scene, renderer, onProgress, quality) {
     W.flowers = []; W.flowers = pickSites(W, layout, seed).map(s => makeFlower(s)); W.seed = seed; };
   onProgress(.92); await tick();
 
-  W.grass = makeGrass(scene, sample); W.water = makeWater(scene, layout, sample); if (W.anchor.smoke) W.smoke = makeSmoke(scene, W.anchor.smoke); W.motes = makeMotes(scene); W.leaves = makeLeaves(scene);
-  W.inCave = () => false; if (caveG && trees && rocks) { W.cave = new Cave({ W, scene, gltf: caveG, trees, rocks, runes, tier: quality.name, kinds: { cave: kindOf('cave_rock'), tree: kindOf('cave_tree') } }); W.inCave = p => W.cave.inside(p); }
+  W.grass = makeGrass(scene, sample); W.water = makeWater(scene, layout, sample, quality.name); if (W.anchor.smoke) W.smoke = makeSmoke(scene, W.anchor.smoke); W.motes = makeMotes(scene); W.leaves = makeLeaves(scene);
+  W.inCave = () => false; if (caveG && trees && rocks) { W.cave = new Cave({ W, scene, gltf: caveG, trees, rocks, runes, tier: quality.name, kinds: { cave: kindOf('cave_rock'), cliff: kindOf('cliff_b'), tree: kindOf('cave_tree') } }); W.inCave = p => W.cave.inside(p); }
   const sk = makeSky(scene); W.sky = sk.material; W.skyMesh = sk; W.fx = [...W.motes.meshes, W.leaves.mesh]; if (W.smoke) W.fx.push(W.smoke); if (W.anchor.fire) W.fx.push(makeFire(scene, W.anchor.fire));
   W.cull = (cam, k = 1) => cullPools(W.pools, cam, k); W.showAll = () => W.pools.forEach(p => p.all(0));
   return W;
@@ -162,41 +163,34 @@ function makeGrass(scene, sample) {
     g.instanceCount = n; cells.needsUpdate = true; } };
 }
 
-function makeWater(scene, layout, sample) {
+function makeWater(scene, layout, sample, tier) {
+  const uPart = { value: 0 };
   const LV = -.65, ribbon = (st, lv, hw, drop) => { const pos = [], uv = [], idx = []; let L = 0;
   st.forEach(([x, z], i) => { const a = st[Math.max(i - 1, 0)], b = st[Math.min(i + 1, st.length - 1)], tx = b[0] - a[0], tz = b[1] - a[1], l = Math.hypot(tx, tz); if (i) L += Math.hypot(x - st[i - 1][0], z - st[i - 1][1]);
     for (const s of [-1, 1]) { pos.push(x - tz / l * hw * s, lv - L * drop, z + tx / l * hw * s); uv.push(s, L); } if (i) { const k = i * 2; idx.push(k - 2, k - 1, k, k - 1, k + 1, k); } });
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals(); return g; }, g = ribbon(layout.stream, LV, 4.2, .0012);
   const [px, pz, pr] = layout.pool;
-  const mk = pool => patch(new THREE.MeshStandardMaterial({ transparent: true, roughness: .08, metalness: 0, side: THREE.DoubleSide, color: 0x16302c }), { key: 'water' + pool, uniforms: { uFall: { value: new THREE.Vector2(px, layout.objects.cliff_b[0][2] + 2.6) } },
-    vertexPars: 'varying vec2 vUvW;', vertex: 'vUvW = uv;', pars: 'varying vec2 vUvW; uniform vec2 uFall; float gW;',
+  const mk = pool => patch(new THREE.MeshStandardMaterial({ transparent: true, roughness: .08, metalness: 0, side: THREE.DoubleSide, color: 0x16302c }), { key: 'water' + pool, uniforms: { uFall: { value: new THREE.Vector2(px, layout.objects.cliff_b[0][2] + 2.85) }, uPart },
+    vertexPars: 'varying vec2 vUvW;', vertex: 'vUvW = uv;', pars: 'varying vec2 vUvW; uniform vec2 uFall; uniform float uPart; float gW;',
     color: /* glsl */`
       float dep = vWPos.y - texture2D(uField, vWPos.xz/uFieldSize*(320./321.)+.5).r; if (dep < -.02) discard;
-      ${pool ? 'float fd = length(vWPos.xz-uFall); vec2 fl = vec2(fd*.9 - uTime*1.6, atan(vWPos.x-uFall.x, vWPos.z-uFall.y)*3.);' : 'float fd = 99.; vec2 fl = vec2(vUvW.x*2.6, vUvW.y*.8 - uTime*1.1);'}
-      float n1 = vnoise(fl*vec2(1.6,1.)+vnoise(fl*2.)*1.2), n2 = vnoise(fl*vec2(4.,2.2)+uTime*.3);
-      float foam = smoothstep(.22,.05,dep)*smoothstep(.48,.85,n1*.6+n2*.6)*.6 + smoothstep(.70,.9,n1*.55+n2*.5)*.3 + smoothstep(3.6,.4,fd+n1*1.6)*.9;
+      ${pool ? 'vec2 fq = vWPos.xz-uFall; float fx = abs(fq.x), fd = length(vec2(max(max(uPart*1.15-fx, fx-1.6),0.), fq.y)); vec2 fr0 = fq/max(length(fq),.3)*1.5*smoothstep(9.,1.,fd); float pA = fract(uTime*.42), pB = fract(pA+.5), kb = abs(pA*2.-1.); vec2 fl = vWPos.xz*1.25-fr0*pA, fm = vWPos.xz*1.25-fr0*pB+5.3;' : 'float fd = 99.; vec2 fl = vec2(vUvW.x*2.6, vUvW.y*.8 - uTime*1.1);'}
+      ${pool ? 'float n1 = mix(vnoise(fl*1.5+vnoise(fl*2.)*1.2), vnoise(fm*1.5+vnoise(fm*2.)*1.2), kb), n2 = mix(vnoise(fl*3.6), vnoise(fm*3.6), kb);' : 'float n1 = vnoise(fl*vec2(1.6,1.)+vnoise(fl*2.)*1.2), n2 = vnoise(fl*vec2(4.,2.2)+uTime*.3);'}
+      float foam = smoothstep(.22,.05,dep)*smoothstep(.48,.85,n1*.6+n2*.6)*.6 + smoothstep(.70,.9,n1*.55+n2*.5)*.3 + ${pool ? 'smoothstep(1.15,.15,fd*.62-n2*.55+n1*.35)*.95 + smoothstep(.10,.0,abs(fract(fd*.55-uTime*.55+n1*.35)-.5)-.06)*smoothstep(4.2,.8,fd)*.22' : '0.'};
       gW = clamp(foam,0.,1.); vec3 deep = mix(vec3(.10,.17,.11), vec3(.012,.07,.07), smoothstep(0.,1.,dep));
       diffuseColor.rgb = mix(deep, vec3(.75,.86,.84), gW); diffuseColor.a = mix(mix(.25,.86,smoothstep(0.,.8,dep)), 1., gW) * smoothstep(-.01,.22,dep);`,
     emissive: /* glsl */`
-      vec3 Vd = normalize(vWPos-cameraPosition); vec3 Nw = normalize(vec3((vnoise(fl*3.)-vnoise(fl*3.+.35))*.55, 1., (vnoise(fl*3.+7.)-vnoise(fl*3.+7.35))*.55));
+      vec3 Vd = normalize(vWPos-cameraPosition); ${pool ? 'vec3 Nw = normalize(vec3(mix(vnoise(fl*3.)-vnoise(fl*3.+.35), vnoise(fm*3.)-vnoise(fm*3.+.35), kb), 0., mix(vnoise(fl*3.+7.)-vnoise(fl*3.+7.35), vnoise(fm*3.+7.)-vnoise(fm*3.+7.35), kb))*(.55+.6*smoothstep(5.,1.,fd))+vec3(0.,1.,0.));' : 'vec3 Nw = normalize(vec3((vnoise(fl*3.)-vnoise(fl*3.+.35))*.55, 1., (vnoise(fl*3.+7.)-vnoise(fl*3.+7.35))*.55));'}
       Nw = normalize(Nw + ripples(vWPos.xz*2.2)*uRain); vec3 R = reflect(Vd,Nw); float fr = .03+.97*pow(1.-max(dot(-Vd,Nw),0.),5.); float sky = vnoise(R.xz/(R.y+.25)*2.2+vWPos.xz*.1);
       vec3 refl = mix(vec3(.02,.07,.04), vec3(.42,.62,.56), smoothstep(.45,.8,sky)*smoothstep(-.1,.7,R.y)) + vec3(1.,.8,.5)*pow(max(dot(R,uSunDir),0.),60.)*2.;
       outgoingLight = mix(outgoingLight, refl*mix(vec3(1.), vec3(.62,.68,.72), uCloud) + uFlash*.3, fr*(1.-gW)); diffuseColor.a = max(diffuseColor.a, fr*.9*smoothstep(0.,.2,dep));` });
   const wm = mk(false), a = new THREE.Mesh(g, wm), br = new THREE.Mesh(ribbon(layout.brook, layout.brookY, 3, 0), wm); const pg = new THREE.CircleGeometry(pr + 1.5, 48).rotateX(-Math.PI / 2); const b = new THREE.Mesh(pg, mk(true)); b.position.set(px, LV + .01, pz);
   [a, b, br].forEach(m => { m.receiveShadow = true; scene.add(m); });
-  // waterfall sheet
-  const cb = layout.objects.cliff_b[0], H = cb[1] + 5.95 - LV, fg = new THREE.PlaneGeometry(2.9, 1, 14, 30), fp = fg.attributes.position;
-  for (let i = 0; i < fp.count; i++) { const t = .5 - fp.getY(i), x = fp.getX(i); fp.setXYZ(i, x * (1 + .15 * t), LV + H * (1 - t * t * .8 - t * .2), 1.2 * Math.sqrt(t) - Math.cos(x * .9) * .15); }
-  fg.computeVertexNormals();
-  const uPart = { value: 0 };   // 1: the curtain is drawn aside in front of the secret door
-  const fm = patch(new THREE.MeshLambertMaterial({ transparent: true, side: THREE.DoubleSide }), { key: 'fall', uniforms: { uPart }, vertexPars: 'varying vec2 vUvW;', vertex: 'vUvW = uv;', pars: 'varying vec2 vUvW; uniform float uPart; float lip;',
-    color: `float y = 1.-vUvW.y; float t1 = vnoise(vec2(vUvW.x*16., y*3.2-uTime*2.4)), t2 = vnoise(vec2(vUvW.x*38., y*6.-uTime*3.7)); float e = smoothstep(0.,.16,vUvW.x+t1*.08)*smoothstep(1.,.84,vUvW.x-t1*.08);
-      diffuseColor = vec4(mix(vec3(.30,.50,.50), vec3(.95,1.,.98), smoothstep(.3,.8,t1*.6+t2*.5)), e*mix(.55,1.,smoothstep(.25,.7,t1*.6+t2*.45)+y*.2)); float gp = uPart*.345*smoothstep(.40,.62,y)+(t1-.5)*.05*uPart*smoothstep(.42,.55,y)-step(uPart,.001)-.02*smoothstep(.46,.42,y), gx = abs(vUvW.x-.5)-gp; lip = uPart*smoothstep(.10,.0,gx)*smoothstep(.40,.55,y); if (diffuseColor.a < .3 || gx < 0.) discard; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.), lip*.5);`, emissive: 'outgoingLight += diffuseColor.rgb*.10;' });
-  fm.userData.uPart = uPart; const fall = new THREE.Mesh(fg, fm); fall.position.set(cb[0], 0, cb[2] + 1.35); scene.add(fall);
+  const cb = layout.objects.cliff_b[0], F = makeFall(scene, { x: cb[0], z: cb[2] + 1.66, top: cb[1] + 5.92, level: LV, tier }), fall = F.fall; Object.defineProperty(uPart, 'value', { get: () => F.u.uPart.value });
   const bk = layout.brook, bl = layout.brookY;
   /** water height at a point, -99 on dry land */
   const at = (x, z) => { const g = sample(x, z); if (z < -56.5) { if (g < bl && g > bl - 1.6) for (const [a, c] of bk) if (Math.hypot(x - a, z - c) < 3.4) return bl; return -99; } return g < LV ? LV : -99; };
-  return { level: LV, fall, at };
+  return { level: LV, fall, spray: F.spray, fx: F.u, cull: F.cull, at };
 }
 
 const softPoint = `float r = length(gl_PointCoord-.5); if (r>.5) discard; float a = pow(1.-r*2., 1.6);`;
