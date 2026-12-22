@@ -1297,8 +1297,6 @@ def export(names):
                 ob = bpy.data.objects.new(on, me)
                 sc.collection.objects.link(ob)
                 ob.parent = root
-    if OUT.endswith("public/models/rocks.glb"):
-        bpy.ops.wm.save_as_mainfile(filepath=os.path.join(HERE, "rocks.blend"), compress=True)
     os.makedirs(os.path.dirname(OUT), exist_ok=True)
     bpy.ops.export_scene.gltf(filepath=OUT, export_format="GLB", export_yup=True, export_apply=False,
                               export_vertex_color="ACTIVE", export_all_vertex_colors=False,
@@ -1306,6 +1304,23 @@ def export(names):
                               export_image_format="WEBP", export_image_quality=88,
                               export_cameras=False, export_lights=False, export_draco_mesh_compression_enable=False)
     print("GLB %.2f MB" % (os.path.getsize(OUT) / 1048576))
+    if OUT.endswith("public/models/rocks.glb"):
+        sc.render.image_settings.file_format = "WEBP"                       # repack the maps small: the .blend stays light
+        sc.render.image_settings.quality = 92
+        sc.view_settings.view_transform = "Standard"
+        for img in [i for i in bpy.data.images if i.size[0]]:
+            f = os.path.join(CACHE, img.name + ".webp")
+            cs = img.colorspace_settings.name
+            img.file_format = "WEBP"
+            img.save(filepath=f, quality=92)
+            img.unpack(method="REMOVE") if img.packed_file else None
+            img.source = "FILE"
+            img.filepath = f
+            img.reload()
+            img.colorspace_settings.name = cs
+            img.pack()
+        bpy.context.preferences.filepaths.save_version = 0
+        bpy.ops.wm.save_as_mainfile(filepath=os.path.join(HERE, "rocks.blend"), compress=True)
 
 
 only = [n for n in OPT.get("only", "").split(",") if n]
