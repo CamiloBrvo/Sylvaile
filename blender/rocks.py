@@ -1191,7 +1191,19 @@ def cliff(name, seed, notch=False):
     v.d = np.maximum(v.d, np.maximum(np.abs(x) - 7.30, (np.abs(x) - 6.98) * .8 + (yf - y) * .55)).astype(F4)       # ends taper behind the neighbour
     v.d = np.maximum(v.d, y - 1.55)
     if notch:                                                            # doorway of the hidden cave, behind the waterfall
-        v.d = np.maximum(v.d, -arch(x + .03 * v.noise(1.3, 71), z + .03 * v.noise(1.3, 72))).astype(F4)
+        # a ragged mouth; the piece taken out becomes the stone that closes it, so the closed wall looks untouched
+        whole = v.d.copy(); base_plane(v, -.95); wd = v.d; v.d = whole.copy()
+        sl = np.array([[0, 0, 0]]); nx, nz = v.noise((.75, 40., .75), 71), v.noise((.75, 40., .75), 72)
+        mid = v.n[1] // 2; wob = lambda n: np.broadcast_to(n[:, mid:mid + 1, :], v.n)
+        A = arch(x + .20 * wob(nx) + .05 * wob(v.noise((2.6, 40., 2.6), 73)), z + .16 * wob(nz) + .05 * wob(v.noise((2.6, 40., 2.6), 74))).astype(F4)
+        A = np.broadcast_to(A, v.n)
+        v.d = wd; vv = ao_volumes(v, r=(.10, .32, 1.1))
+        v.d = np.maximum(np.maximum(whole, A + np.where(y > .15, -.05, .018)), y - .95).astype(F4)
+        P, T = to_mesh(v); p, t = decimate(P, T, 16000, eps=.003); n = vnormals(p, t)
+        C = shade_color(p, n, v, vv, seed % 7, bands=.20, streaks=.24, tintk=.15, warm=.06)
+        ijk = np.clip(np.round((p - v.lo) / v.h).astype(int), 0, np.array(v.n) - 1)
+        save("cliff_plug", 0, [dict(mat="rock_stone", P=p, T=t, N=smooth_normals(p, t, 36), UV=region_uv(p, t, TILE_CLIFF, seed=seed % 7), C=C, SEAM=np.exp(-np.maximum(-A[ijk[:, 0], ijk[:, 1], ijk[:, 2]] - .03, 0) / .09))])
+        v.d = np.maximum(whole, -A).astype(F4)
     base_plane(v, -.95)
     finish(name, v, seed % 7, tile=TILE_CLIFF, sharp=36, vols=ao_volumes(v, r=(.10, .32, 1.1)),
            col=dict(bands=.20, streaks=.24, tintk=.15, warm=.06))

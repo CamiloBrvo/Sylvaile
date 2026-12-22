@@ -5,7 +5,7 @@ import { Collision } from './collision.js';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), { clamp, damp, lerp, smoothstep } = THREE.MathUtils;
 const SWARM = { minimal: 220, low: 380, medium: 700, high: 1000 }, LEAVES = { minimal: 500, low: 900, medium: 1700, high: 2600 };
-const TREE = V(-1, -4.2, -80.2), POND = V(-1, -5.05, -73.6), GIANT = V(-1, -.75, -75.2), CENTRE = V(-1, -1, -75.5), SILL = V(2, .572, -54.2);
+const TREE = V(-1, -4.2, -80.2), POND = V(-1, -5.05, -73.6), GIANT = V(-1, -.75, -75.2), CENTRE = V(-1, -1, -75.5), SILL = V(2, .572, -55.6), SINK = 3.35;
 const TUNNEL = [[2, 1.5, -51.5], [2, 1.45, -55.2], [2, 1.35, -57.5], [3, .5, -60.2], [3.1, -.9, -62.6], [1.2, -2.3, -65], [-.8, -2.6, -68]].map(a => V(...a));
 
 const NOISE = /* glsl */`
@@ -82,13 +82,20 @@ export class Cave {
     add(quad, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, depthTest: true, blending: THREE.AdditiveBlending, uniforms: u, vertexShader: 'varying vec2 q; void main(){ q = position.xy; vec4 mv = viewMatrix*vec4(-1.,.6,-79.4,1.); mv.xy += position.xy*vec2(6.5,4.6); gl_Position = projectionMatrix*mv; }', fragmentShader: `${NOISE} varying vec2 q; void main(){ float r = length(q); if(r>1.) discard; gl_FragColor = vec4(vec3(1.,.55,.20)*pow(1.-r,2.2)*uWarm*.34,1.); }` })).frustumCulled = false;
 
     // ---- the swarm
-    this.rnd = rnd; this.count = SWARM[tier]; this.inst = inst;
+    this.rnd = rnd; this.count = SWARM[tier]; this.inst = inst; this.fx = W.water.fx;
 
-    // ---- door: lit like the forest, its carving fills with light
-    this.uDoor = { uR: { value: 0 }, uRunes: { value: runes } }; const dg = get('cave_door').geometry; dg.computeBoundingSphere();
-    this.door = add(dg, patch(new (LITE.on ? THREE.MeshLambertMaterial : THREE.MeshStandardMaterial)({ map: stone.map, vertexColors: true, color: new THREE.Color(1.25, 1.24, 1.22), ...(LITE.on ? {} : { normalMap: stone.normalMap, roughness: .9, metalness: 0 }) }), { moss: -.05, key: 'cavedoor', uniforms: this.uDoor, vertexPars: 'varying vec3 vO;', vertex: 'vO = position;', pars: 'varying vec3 vO; uniform float uR; uniform sampler2D uRunes;',
-      emissive: `{ float m = texture2D(uRunes, vec2(.5+.5*clamp((vO.x+1.2)/2.4,.01,.99), (vO.y+.6)/3.15)).r*step(.05,vO.z); float d = distance(vO.xy, vec2(0.,1.36)); float on = smoothstep(.35,0.,d-uR*3.2); outgoingLight += m*on*mix(vec3(.10,1.25,1.15), vec3(1.35,.70,.20), smoothstep(.2,1.,uR))*1.15; }` }));
-    this.door.position.copy(SILL); this.door.updateMatrixWorld(); this.doorShape = Collision.shape([dg]); this.doorItem = W.col.add(this.doorShape, this.door.matrixWorld, kinds.cave);
+    // ---- the stone that closes the passage: the very piece missing from the cliff, in the cliff's own material, moss included
+    this.uDoor = { uR: { value: 0 }, uDrop: { value: 0 } }; const dg = get('cave_plug').geometry, sm = patch(W.lib.cliff_b[0].material.clone(), { moss: .14, key: 'caveplug', uniforms: this.uDoor, vertexPars: 'attribute float _seam; varying float vSeam;', vertex: 'vSeam = _seam;', pars: 'varying float vSeam; uniform float uR, uDrop;', color: 'if (uDrop > .001 && vWPos.y < .03) discard;',   // it sinks into the ledge, never in front of it
+      emissive: '{ vec3 rp = vWPos+vec3(0.,uDrop,0.); float cr = pow(1.-abs(vnoise(rp.xy*1.7+rp.z)*.65+vnoise(rp.xy*4.3+rp.z*2.)*.35-.5)*2., 26.); float up = smoothstep(-.6,1.4,uR*3.4-rp.y*.55); outgoingLight += up*(vec3(1.5,.80,.28)*pow(vSeam,2.2)*1.25 + vec3(1.2,.58,.18)*cr*.9*smoothstep(1.,.25,length(rp.xy-vec2(2.,1.6))*.55))*uR*(.85+.15*sin(uTime*5.+rp.y*3.)); }' }), base = sm.onBeforeCompile;
+    sm.onBeforeCompile = (sh, r) => { base(sh, r); sh.fragmentShader = sh.fragmentShader.replace('vec3 wn = normalize(vWN); vec3 bw', 'vec3 vR = vWPos+vec3(0.,uDrop,0.); vec3 wn = normalize(vWN); vec3 bw').replace('vWPos*.62', 'vR*.62').replace('vnoise(vWPos.xz*1.3+vWPos.y*.9)*.6 + vnoise(vWPos.zy*4.1+vWPos.x*2.)', 'vnoise(vR.xz*1.3+vR.y*.9)*.6 + vnoise(vR.zy*4.1+vR.x*2.)'); };   // moss travels with the stone
+    this.door = add(dg, sm); this.door.receiveShadow = true; this.door.position.copy(SILL); this.door.updateMatrixWorld(); this.doorShape = Collision.shape([dg]); this.doorItem = W.col.add(this.doorShape, this.door.matrixWorld, kinds.cliff);
+    // the stone that rises at the brink and splits the fall
+    { const rg = W.lib.rock_small_a[0].geometry; rg.computeBoundingBox(); const s = rg.boundingBox.getSize(V()); this.wedge = add(rg, W.lib.rock_small_a[0].material); this.wedge.receiveShadow = true; this.wedge.scale.set(1.05 / s.x, 1.25 / s.y, 1.0 / s.z); this.wedge.rotation.y = .5; this.wedgeShape = Collision.shape([rg]); }
+    // light pouring out of the passage: slices of a beam, cut by the top of the sinking stone
+    this.uBeam = { uTime: U.uTime, uOn: { value: 0 }, uTop: { value: 3 } }; const bn = tier === 'minimal' ? 6 : 14, bg = this.inst(bn, { k: Float32Array.from({ length: bn }, (_, i) => (i + .5) / bn) }, new THREE.PlaneGeometry(2, 2));
+    this.beam = add(bg, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: this.uBeam, defines: { N: bn + '.' }, vertexShader: 'attribute float k; varying vec3 vP; varying float vK; void main(){ vK = k; vP = vec3(2.+position.x*3.4, 1.7+position.y*3.2, -54.9+k*4.2); vec4 mv = viewMatrix*vec4(vP,1.); gl_Position = projectionMatrix*mv; }',
+      fragmentShader: `${NOISE} uniform float uOn, uTop; varying vec3 vP; varying float vK; void main(){ vec3 src = vec3(2.2,1.9,-60.); float s = (-55.2-src.z)/(vP.z-src.z); vec2 p = mix(src.xy, vP.xy, s)-vec2(2.,.57); float A = p.y > 1.35 ? length(p-vec2(0.,1.35))-1.1 : abs(p.x)-1.1; float m = smoothstep(-.3,.7,p.y)*smoothstep(.10,-.22,A)*smoothstep(uTop-.05,uTop+.22,p.y+.57);
+        float an = atan(p.x,p.y+.9), ry = .35+.65*vnoise(vec2(an*7., uTime*.25))*vnoise(vec2(an*17.+3., uTime*.4+2.))*2.2; float cam = smoothstep(.5,2.5,distance(cameraPosition,vP)); vec3 c = mix(vec3(1.,.62,.26), vec3(.30,.90,.82), smoothstep(.2,.9,vK)*.6); gl_FragColor = vec4(c*m*ry*pow(1.-vK,2.)*uOn*cam*.6/N, 1.); }` })); this.beam.frustumCulled = false; this.beam.renderOrder = 4;
     W.col.add(Collision.shape([this.rock.geometry]), new THREE.Matrix4(), kinds.cave); this.treeItem = W.col.add(Collision.shape([this.tree.geometry]), new THREE.Matrix4(), kinds.tree);
 
     // ---- stele: a second skin that only draws the light in its grooves
@@ -102,7 +109,7 @@ export class Cave {
     const top = V(0, 4.3, .5).applyMatrix4(sM), path = this.path = new THREE.CatmullRomCurve3([top, V(17, 8.2, -4), V(12.5, 9.6, -18), V(6, 8.4, -36), V(2.6, 5.4, -47), V(2, 2.2, -52)]);
     this.uComet = { uTime: U.uTime, uHead: { value: -1 } }; const cg = new THREE.TubeGeometry(path, 160, .05, 6);
     this.comet = add(cg, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, uniforms: this.uComet, vertexShader: 'uniform float uHead; varying float vK; void main(){ vK = uHead-uv.x; float w = exp(-max(vK,0.)*7.); gl_Position = projectionMatrix*modelViewMatrix*vec4(position+normal*(w*.09-.04),1.); }', fragmentShader: 'uniform float uTime; varying float vK; void main(){ if (vK<0.) discard; float a = exp(-vK*6.5); gl_FragColor = vec4(mix(vec3(.10,.75,.8), vec3(1.6,1.15,.55), exp(-vK*22.))*a*1.6,1.); }' })); this.comet.visible = false;
-    this.fall = W.water.fall.material.userData.uPart; this.vis(false); this.bakeSwarm = null;
+    this.fall = W.water.fx.uPart; this.lower(0); this.split(0); this.vis(false); this.bakeSwarm = null;
   }
 
   /** Renders every species once from above into a small atlas, then lets a thousand cheap wings wear it. */
@@ -135,7 +142,10 @@ export class Cave {
       fragmentShader: 'uniform sampler2D uAtlas; varying vec2 vU; varying vec3 vL; varying float vD; void main(){ vec4 t = texture2D(uAtlas,vU); if (t.a < .45) discard; vec3 c = t.rgb/max(t.a,.01); gl_FragColor = vec4(c*vL*1.25 + c*c*.12, 1.); }' })); m.frustumCulled = false; this.scene.add(m); this.parts.push(m); this.swarm = m; m.visible = this.shown;
   }
 
-  vis(v) { this.shown = v; for (const m of this.parts) if (m !== this.runes && m !== this.comet && m !== this.door) m.visible = v; this.door.visible = this.door.position.y > SILL.y - 4.1; }
+  vis(v) { this.shown = v; for (const m of this.parts) if (m !== this.runes && m !== this.comet && m !== this.door && m !== this.wedge) m.visible = v; this.door.visible = this.door.position.y > SILL.y - SINK + .02; }
+  /** Lowers the stone, s = 0 closed, 1 gone. */
+  lower(s, jx = 0, jy = 0) { this.door.position.set(SILL.x + jx, SILL.y - SINK * s + jy, SILL.z); this.uDoor.uDrop.value = SINK * s; this.uBeam.uTop.value = 3.05 - SINK * s; this.door.visible = s < .995; }
+  split(k) { this.fall.value = smoothstep(k, .35, 1); this.wedge.visible = k > 0; this.wedge.position.set(2, 5.35 + .75 * smoothstep(k, 0, .7), -54.25); }
   /** Below the plateau, behind the waterfall. */
   inside(p) { return p.z < -55.9 && p.z > -89 && p.x > -16 && p.x < 14 && p.y < 4.7; }
   pond(p) { return Math.hypot(p.x - POND.x, p.z - POND.z) < 5.6 ? POND.y : -99; }
@@ -143,18 +153,20 @@ export class Cave {
   wayOut(from) { let i = 0, b = 1e9; TUNNEL.forEach((t, k) => { const d = t.distanceTo(from); if (d < b) { b = d; i = k; } }); return TUNNEL.slice(0, i + 1).reverse().map(t => t.clone()); }
 
   reset() {
-    this.cine = null; this.open = this.woken = false; this.wake = -1; this.opening = 0; this.fall.value = 0; this.uDoor.uR.value = this.uStele.uR.value = this.uStele.uFade.value = 0; this.uComet.uHead.value = -1; this.comet.visible = this.runes.visible = false; this.u.uWarm.value = this.u.uGrow.value = this.u.uDay.value = 0; if (this.uSwarm) { this.uSwarm.uWake.value = -1; this.uSwarm.uGiant.value = 0; }
-    this.door.position.copy(SILL); this.door.updateMatrixWorld(); if (!this.doorItem) this.doorItem = this.W.col.add(this.doorShape, this.door.matrixWorld, this.kinds.cave); this.vis(false);
+    this.cine = null; this.open = this.woken = false; this.wake = -1; this.opening = 0; this.split(0); if (this.wedgeItem) { this.W.col.remove([this.wedgeItem]); this.wedgeItem = null; } this.uDoor.uR.value = this.uStele.uR.value = this.uStele.uFade.value = 0; this.uComet.uHead.value = -1; this.comet.visible = this.runes.visible = false; this.u.uWarm.value = this.u.uGrow.value = this.u.uDay.value = 0; if (this.uSwarm) { this.uSwarm.uWake.value = -1; this.uSwarm.uGiant.value = 0; }
+    this.lower(0); this.fx.uGlow.value = this.uBeam.uOn.value = 0; this.fx.uDust.value = -1; this.door.updateMatrixWorld(); if (!this.doorItem) this.doorItem = this.W.col.add(this.doorShape, this.door.matrixWorld, this.kinds.cliff); this.vis(false);
   }
   /** The butterfly has landed on the stele. */
-  trigger() { if (this.open || this.cine) return false; this.cine = { id: 'open', t: 0, T: 12.4, at: 0 }; this.runes.visible = true; this.on.start?.('open'); this.on.sound?.('runes'); return true; }
+  trigger() { if (this.open || this.cine) return false; this.cine = { id: 'open', t: 0, T: 15.6, at: 0 }; this.runes.visible = true; this.on.start?.('open'); this.on.sound?.('runes'); return true; }
   skip() { if (this.cine) this.cine.t = Math.max(this.cine.t, this.cine.T - .35); }
-  finishOpen() { this.open = true; if (this.doorItem) { this.W.col.remove([this.doorItem]); this.doorItem = null; } this.fall.value = 1; this.uDoor.uR.value = 1; this.uStele.uR.value = 1; this.door.position.y = SILL.y - 4.2; this.comet.visible = false; this.u.uDay.value = 1; this.vis(true); }
+  finishOpen() { this.open = true; if (this.doorItem) { this.W.col.remove([this.doorItem]); this.doorItem = null; } this.split(1); this.wedge.updateMatrixWorld(); this.wedgeItem ??= this.W.col.add(this.wedgeShape, this.wedge.matrixWorld, this.kinds.cliff); this.uDoor.uR.value = 1; this.uStele.uR.value = 1; this.lower(1); this.fx.uDust.value = -1; this.comet.visible = false; this.u.uDay.value = 1; this.vis(true); }
 
   /** @returns opacity of the black dip between two shots */
   update(dt, fly, cam, playing) {
     const u = this.u, c = this.cine; let dip = 0; this.k = damp(this.k, this.inside(cam.position) ? 1 : 0, 3.5, dt); if (this.inside(cam.position) && this.k > .995) this.k = 1;
     if (c && playing) { c.t += dt; dip = c.id === 'open' ? this.playOpen(c, dt, fly, cam) : this.playWake(c, dt, fly, cam); if (c.t >= c.T) { this.cine = null; if (c.id === 'open') this.finishOpen(); else fly.snapCam = true; this.on.end?.(c.id); } }
+    if (!this.open && !c && playing && fly.pos.z < -56 && this.inside(fly.pos) && fly.pos.y < this.W.sample(fly.pos.x, fly.pos.z) - .3) { fly.pos.set(2, 1.6, -52.2); fly.vel.set(0, 0, 0); fly.snapCam = true; }   // never behind the scenery while the way is shut
+    if (this.open && !c) { this.uBeam.uOn.value = damp(this.uBeam.uOn.value, .38 * smoothstep(cam.position.z, -55, -52), 1.5, dt); this.fx.uGlow.value = damp(this.fx.uGlow.value, .22, 1.5, dt); }
     if (this.open && !c) this.uStele.uFade.value = damp(this.uStele.uFade.value, .45, 1, dt); this.runes.visible = this.uStele.uFade.value > .01 && cam.position.distanceTo(this.runes.position) < 60;
     if (this.open && !this.woken && !c && playing && fly.mode === 'fly' && this.inside(fly.pos) && fly.pos.z < -66.2) { this.woken = true; this.cine = { id: 'wake', t: 0, T: 15.5, p0: fly.pos.clone(), y0: fly.bodyYaw }; this.on.start?.('wake'); this.on.sound?.('sanctuary'); }
     if (this.wake >= 0) { this.wake += dt; const w = this.wake; this.uSwarm.uWake.value = w; u.uGrow.value = clamp(w / 4.2, 0, 1); this.uSwarm.uGiant.value = smoothstep(w, 5.6, 8.4) * (1 - smoothstep(w, 12.6, 14)); u.uWarm.value = damp(u.uWarm.value, smoothstep(w, .6, 5) * (1 - .68 * this.uSwarm.uGiant.value), 3, dt); u.uCool.value = 1 - .45 * u.uWarm.value; }
@@ -168,9 +180,11 @@ export class Cave {
     if (t > 2.6 && !c.burst) { c.burst = true; this.W.motes.burst(S(V(0, 4.1, .6)), 90, 2.4, 1.6, [.4, 1, 1]); }
     if (t < A) this.shot(cam, S(V(-1.5, 3.1, 5.6)), S(V(1.1, 3.5, 4.5)), smoothstep(t, 0, A + .5), S(V(0, 3.25, 0)), 50);
     else if (t < B) { const p = this.path.getPointAt(Math.min(1, head * .85 + .15)), b = smoothstep(t, A, B); this.shot(cam, V(15.5, 9.8, 1), V(6.5, 7.6, -28), b, p, 60); }
-    else this.shot(cam, V(4.6, 3.1, -42.6), V(2.5, 2.1, -46.4), smoothstep(t, B, c.T), V(2, 1.9, -54), 50);
-    this.fall.value = smoothstep(t, 6.5, 8.3); this.uDoor.uR.value = smoothstep(t, 6.6, 8.5); if (t > 6.2 && !this.shown) this.vis(true);
-    const s = clamp((t - 8.5) / 3.1, 0, 1); if (s > 0) { if (!c.rum) { c.rum = true; this.on.sound?.('rumble'); } this.door.position.set(SILL.x + Math.sin(t * 61) * .012 * (1 - s), SILL.y - 4.2 * s * s * (3 - 2 * s), SILL.z); this.u.uDay.value = s; if (Math.random() < dt * 40) this.W.motes.burst(V(SILL.x + (Math.random() - .5) * 2.2, .15, SILL.z + .35), 3, .9, 1.1, [.75, .72, .6]); }
+    else { const a = smoothstep(t, 7.6, 9.8), b = smoothstep(t, 9.2, c.T), q = V(4.4, 3.6, -42.4).lerp(V(2.7, 1.9, -46.4), a).lerp(V(2.1, 1.65, -49.4), b), j = c.shake || 0; q.x += Math.sin(t * 47) * j; q.y += Math.sin(t * 61 + 1) * j; this.shot(cam, q, q, 0, V(2, 3.5 - 1.8 * a, -54.4), 50 - 4 * b); }
+    // the light reaches the water, seeps round the stone, the flow is drawn aside, the stone jolts loose and grinds down
+    this.fx.uGlow.value = smoothstep(t, 6.1, 7.2) * (1.15 - .75 * smoothstep(t, 13, c.T)); this.uDoor.uR.value = smoothstep(t, 6.3, 8.8); this.split(clamp((t - 6.8) / 2.5, 0, 1)); if (t > 6 && !this.shown) this.vis(true);
+    const e = clamp((t - 10.1) / 3.9, 0, 1), s = t < 9.5 ? 0 : .035 * smoothstep(t, 9.5, 9.58) + .965 * Math.pow(e, 1.35) * (1 - .06 * Math.sin(e * 21) * (1 - e)), going = t > 9.5 && e < 1, rub = going ? (t < 9.8 ? 1 : t < 10.1 ? .15 : .55 + .25 * Math.sin(t * 13)) : 0; c.shake = damp(c.shake || 0, rub * .012, 14, dt);
+    if (t > 9.5) { if (!c.rum) { c.rum = true; this.on.sound?.('rumble'); } this.fx.uDust.value = t - 9.5; } this.lower(s, Math.sin(t * 61) * .006 * rub, Math.sin(t * 83) * .004 * rub); this.u.uDay.value = smoothstep(s, .1, .9); this.uBeam.uOn.value = smoothstep(s, .03, .5);
     return Math.max(cut(A), cut(B), smoothstep(t, c.T - .35, c.T));
   }
   playWake(c, dt, fly, cam) {

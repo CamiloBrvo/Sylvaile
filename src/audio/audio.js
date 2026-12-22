@@ -628,10 +628,10 @@ export function createAudio({ context = null } = {}) {
     // the stone door sinks: a long grinding rumble and a dull stop
     rumble(t) {
       const env = gain(0, n.sfx), lp = filter('lowpass', 210, 0.8, env), s = ctx.createBufferSource(); env.connect(n.sfxSend); s.buffer = n.brown; s.loop = true; s.connect(lp);
-      const stop = envelope(env.gain, t, 0.42, 0.35, 2.3, 0.6); s.start(t, Math.random() * 3); s.stop(stop); release(s, lp, env);
-      for (let i = 0; i < 16; i++) swish(t + 0.1 + i * 0.17 + rand(0, 0.06), { from: rand(500, 900), to: rand(180, 320), dur: 0.12, level: rand(0.03, 0.08), q: 1.4 });
-      const thud = gain(0, n.sfx), end = envelope(thud.gain, t + 2.95, 0.32, 0.008, 0.02, 0.5), o = osc('sine', 84, t + 2.95, end, thud); thud.connect(n.sfxSend); o.frequency.exponentialRampToValueAtTime(38, t + 3.3); release(o, thud);
-      [62, 69, 74, 78].forEach((m, i) => harp(m, t + 3.1 + i * 0.13, 0.08, -0.3 + i * 0.2, n.sfx));
+      const stop = envelope(env.gain, t, 0.42, 0.35, 3.8, 0.6); s.start(t, Math.random() * 3); s.stop(stop); release(s, lp, env);
+      for (let i = 0; i < 25; i++) swish(t + 0.1 + i * 0.17 + rand(0, 0.06), { from: rand(500, 900), to: rand(180, 320), dur: 0.12, level: rand(0.03, 0.08), q: 1.4 });
+      const thud = gain(0, n.sfx), end = envelope(thud.gain, t + 4.45, 0.32, 0.008, 0.02, 0.5), o = osc('sine', 84, t + 4.45, end, thud); thud.connect(n.sfxSend); o.frequency.exponentialRampToValueAtTime(38, t + 4.8); release(o, thud);
+      [62, 69, 74, 78].forEach((m, i) => harp(m, t + 4.6 + i * 0.13, 0.08, -0.3 + i * 0.2, n.sfx));
     },
     // the sanctuary: the light climbs the tree, wings take off, then the great butterfly opens
     sanctuary(t) {

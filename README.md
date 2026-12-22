@@ -88,3 +88,4 @@ Le jeu tourne dans le navigateur avec [Three.js](https://threejs.org) et des sha
 | `npm run test:weather` | Vérifie toutes les météos |
 | `npm run test:corners` | Coince le papillon dans les angles et vérifie que rien ne traverse les murs |
 | `npm run test:secret` | Vérifie le secret de la forêt, de bout en bout |
+| `npm run test:leaks` | Vérifie qu'on ne peut pas sortir du décor autour de la cascade |

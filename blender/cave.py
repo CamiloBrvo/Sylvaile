@@ -3,7 +3,7 @@ Run: Blender -b --factory-startup -P blender/cave.py [-- fast]     (fast: coarse
 Everything is modelled in level space (Blender axes: X = x, Y = -z, Z = y), so the nodes need no transform:
   cliff_b, cliff_b_lod1   the waterfall cliff again, now with its doorway (own space, replaces the one of rocks.glb)
   cave_rock               tunnel and chamber, seen from the inside     cave_tree   the mother tree
-  cave_crystals, cave_shrooms, cave_door (origin on the sill)
+  cave_crystals, cave_shrooms, cave_plug (the piece of cliff_b that closes the doorway, _SEAM = 1 along its edge)
 _COOL / _WARM attributes hold baked light: crystals first, the woken tree second."""
 import bpy, math, os, sys, tempfile
 import numpy as np
@@ -13,7 +13,7 @@ from mathutils.bvhtree import BVHTree
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE); sys.dont_write_bytecode = True
 ROOT = os.path.dirname(HERE); FAST = "fast" in sys.argv
 CACHE = os.environ.setdefault("ROCKS_CACHE", os.path.join(tempfile.gettempdir(), "sylvaile_rocks_cache"))
-have = os.path.exists(os.path.join(CACHE, "cliff_b.0.npz")) and "recut" not in sys.argv
+have = os.path.exists(os.path.join(CACHE, "cliff_plug.0.npz")) and "recut" not in sys.argv
 sys.argv = [sys.argv[0], "--", "only=" + ("none" if have else "cliff_b")]
 import rocks as R
 from rocks_sdf import *
@@ -193,21 +193,10 @@ def shrooms(bvh):
     return dict(P=P, T=T, N=N[T], UV=np.zeros((len(T), 3, 2)), C=C, n=N), lights
 
 
-def door():
-    """slab that fills the doorway, a butterfly over three spirals carved in it; returns mesh + carving mask"""
-    v = Vol((-1.32, -.34, -.75), (1.32, .30, 2.68), .03 if FAST else .017); X, Z = np.meshgrid(v.ax[0], v.ax[2], indexing="ij")
-    A = R.arch(X, Z, -.03); f = R.Carve(v.ax[0], v.ax[2]); D = .05
-    for o, w in ((-.13, .022), (-.24, .022)): f.cut(np.abs(A - o), w, .034)
-    bz = 1.36; ax = np.abs(X); K = 1.55
-    fw = R.spline([(a * K, b * K) for a, b in [(.035, .06), (.12, .22), (.30, .36), (.415, .33), (.40, .20), (.33, .07), (.20, .0), (.06, -.01)]])
-    hw = R.spline([(a * K, b * K) for a, b in [(.04, -.01), (.20, -.03), (.32, -.06), (.33, -.17), (.25, -.28), (.17, -.36), (.13, -.27), (.06, -.16)]])
-    but = np.minimum(R.poly_sdf(fw, ax, Z - bz), R.poly_sdf(hw, ax, Z - bz)); f.depth = np.maximum(f.depth, D * smooth01(.012, -.02, but))
-    for s in (-1, 1): f.spiral(s * .36, .36, .27, 2.3, s, -math.pi / 2, .028, .045, [(0, .06)])
-    f.line([(x, -.22 + .04 * math.sin(x * 12)) for x in np.linspace(-.8, .8, 50)], .02, .036)
-    v.d = cmax(np.abs(v.y) - .20 - .01 * v.noise(1.6, 5), np.broadcast_to(A[:, None, :], v.n) + .008 * v.noise(2., 6), .05).astype(F4)
-    dep = np.where(v.y < 0, f.depth[:, None, :], 0); v.d = np.maximum(v.d, np.where(np.abs(v.d) < .12, v.d + dep, v.d)).astype(F4); v.tint = np.where(dep > .012, -1., 0).astype(F4)
-    P, T = to_mesh(v); p, t = decimate(P, T, 14000, eps=.0015); N = vnormals(p, t)
-    return dict(P=p, T=t, N=smooth_normals(p, t, 34), UV=region_uv(p, t, 3., seed=3), C=R.shade_color(p, N, v, R.ao_volumes(v, ground=0), 3, base=.8, ground=False), n=N), (f.depth / D, v.ax[0], v.ax[2])
+def damp_rock(P):
+    """how dark the spray keeps the stone, in cliff_b space"""
+    n = .5 * np.sin(P[:, 2] * 2.1 + P[:, 0] * 1.3) + .5 * np.sin(P[:, 2] * 5.3 - P[:, 0] * 2.7 + 1)
+    return smooth01(3.0, 1.3, np.abs(P[:, 0]) + .35 * n + .10 * np.maximum(P[:, 2], 0)) * smooth01(1.2, .4, P[:, 1])
 
 
 # ------------------------------------------------------------------ light
@@ -248,7 +237,7 @@ def stele_mask():
 rock = cave_rock(); print("rock", len(rock["T"]), flush=True)
 LB = limbs(); tree = cave_tree(LB); print("tree", len(tree["T"]), rock["P"].min(0), rock["P"].max(0), flush=True)
 bvh = BVHTree.FromPolygons(rock["P"].tolist(), rock["T"].tolist())
-cr, L1 = crystals(bvh); sh, L2 = shrooms(bvh); dr, (mask, mx, mz) = door()
+cr, L1 = crystals(bvh); sh, L2 = shrooms(bvh)
 both = BVHTree.FromPolygons(np.concatenate([rock["P"], tree["P"]]).tolist(), np.concatenate([rock["T"], tree["T"] + len(rock["P"])]).tolist())
 warm = [(np.array((TREE[0] + a, TREE[1] - .8 + b, c)), np.array((1., .66, .30)), w) for a, b, c, w in ((0, -2.6, .6, 5.), (3.2, -.6, 1., 3.4), (-3.2, -.6, 1., 3.4), (0, -1.6, -3.2, 2.2))] + [(np.array((-1., 72.5, -.8)), np.array((1., .74, .42)), 4.)]
 bake([rock, tree], both, [(a, c, .34 * s) for a, c, s in L1 + L2], warm); print("baked", flush=True)
@@ -259,16 +248,17 @@ def add(name, mat, q):
     ca = me.color_attributes.new("Color", "FLOAT_COLOR", "POINT"); c = np.ones((len(q["P"]), 4), F4); c[:, :3] = q["C"]; ca.data.foreach_set("color", c.ravel()); me.color_attributes.active_color_index = me.color_attributes.render_color_index = 0
     for k in ("_COOL", "_WARM"):
         if k in q: a = me.attributes.new(k, "FLOAT_VECTOR", "POINT"); a.data.foreach_set("vector", np.asarray(q[k], F4).ravel())
+    if "SEAM" in q: a = me.attributes.new("_SEAM", "FLOAT", "POINT"); a.data.foreach_set("value", np.asarray(q["SEAM"], F4))
     me.normals_split_custom_set(np.asarray(q["N"]).reshape(-1, 3).astype(float).tolist())
     if mat not in mats: mats[mat] = bpy.data.materials.new(mat)
     me.materials.append(mats[mat]); ob = bpy.data.objects.new(name, me); bpy.context.scene.collection.objects.link(ob)
 M = stele_mask(); img = np.zeros((1024, 1024)); img[:, :512] = M
-xs, zs = np.linspace(-1.2, 1.2, 512), np.linspace(-.6, 2.55, 1024); ix = np.clip(np.searchsorted(mx, xs), 0, len(mx) - 1); iz = np.clip(np.searchsorted(mz, zs), 0, len(mz) - 1); img[:, 512:] = np.clip(mask[np.ix_(ix, iz)].T, 0, 1)
 im = bpy.data.images.new("runes", 1024, 1024); px = np.ones((1024, 1024, 4), F4); px[..., :3] = img[..., None]; im.colorspace_settings.name = "Non-Color"; im.pixels.foreach_set(px.ravel()); im.filepath_raw = os.path.join(ROOT, "public/textures/runes.jpg"); im.file_format = "JPEG"; im.save()
 for lod in (0, 1):
-    z = np.load(os.path.join(CACHE, f"cliff_b.{lod}.npz")); add("cliff_b" + ("_lod1" if lod else ""), "cave_cliff", {k: z["0_" + k] for k in ("P", "T", "N", "UV", "C")})
-add("cave_rock", "cave_rock", rock); add("cave_tree", "cave_bark", tree); add("cave_crystals", "cave_crystal", cr); add("cave_shrooms", "cave_shroom", sh); add("cave_door", "cave_door", dr)
+    z = np.load(os.path.join(CACHE, f"cliff_b.{lod}.npz")); add("cliff_b" + ("_lod1" if lod else ""), "cave_cliff", {k: z["0_" + k] * (1 - .5 * damp_rock(z["0_P"]))[:, None] if k == "C" else z["0_" + k] for k in ("P", "T", "N", "UV", "C")})
+z = np.load(os.path.join(CACHE, "cliff_plug.0.npz")); pl = {k: z["0_" + k] for k in ("P", "T", "N", "UV", "C", "SEAM")}; pl["C"] = pl["C"] * (1 - .5 * damp_rock(pl["P"]))[:, None]; add("cave_plug", "cave_cliff", pl)
+add("cave_rock", "cave_rock", rock); add("cave_tree", "cave_bark", tree); add("cave_crystals", "cave_crystal", cr); add("cave_shrooms", "cave_shroom", sh)
 OUT = os.path.join(ROOT, "public/models/cave.glb")
 bpy.ops.export_scene.gltf(filepath=OUT, export_format="GLB", export_yup=True, export_apply=False, export_vertex_color="ACTIVE", export_all_vertex_colors=False, export_attributes=True, export_normals=True, export_texcoords=True, export_cameras=False, export_lights=False)
 bpy.context.preferences.filepaths.save_version = 0; bpy.ops.wm.save_as_mainfile(filepath=os.path.join(HERE, "cave.blend"), compress=True)
-print("CAVE OK %.2f MB" % (os.path.getsize(OUT) / 1048576), "crystal lights", len(L1), "shroom", len(L2), "door", len(dr["T"]))
+print("CAVE OK %.2f MB" % (os.path.getsize(OUT) / 1048576), "crystal lights", len(L1), "shroom", len(L2), "plug", len(pl["T"]))
