@@ -12,7 +12,7 @@ export class Butterfly {
     m.traverse(o => { if (!o.isMesh) return; const s = o.material, wing = s.name.startsWith('wing');
       if (s.map) s.map.anisotropy = 12;
       const mat = wing ? new THREE.MeshLambertMaterial({ map: s.map, vertexColors: s.vertexColors, side: THREE.DoubleSide, color: s.color }) : new THREE.MeshStandardMaterial({ map: s.map, vertexColors: s.vertexColors, side: s.side, color: s.color, roughness: s.roughness ?? .7, normalMap: s.normalMap });
-      o.material = patch(mat, wing ? { leaf: .75, uniforms: { uBend: this.bend }, key: 'wing', vertexPars: 'uniform float uBend;', vertex: 'transformed.y += uBend*(transformed.x*transformed.x*1.6 + max(0.,-transformed.z)*abs(transformed.x)*.9);', emissive: 'outgoingLight += diffuseColor.rgb*.10;' } : { key: 'body', emissive: 'outgoingLight += diffuseColor.rgb*.05;' });
+      o.material = patch(mat, wing ? { leaf: .75, snow: 0, uniforms: { uBend: this.bend }, key: 'wing', vertexPars: 'uniform float uBend;', vertex: 'transformed.y += uBend*(transformed.x*transformed.x*1.6 + max(0.,-transformed.z)*abs(transformed.x)*.9);', emissive: 'outgoingLight += diffuseColor.rgb*.10;' } : { key: 'body', snow: 0, emissive: 'outgoingLight += diffuseColor.rgb*.05;' });
       o.castShadow = false; o.receiveShadow = true; });
     const g = n => m.getObjectByName(n); this.w = { fl: g('wing_fl'), fr: g('wing_fr'), hl: g('wing_hl'), hr: g('wing_hr') }; this.ant = [g('antenna_l'), g('antenna_r')]; this.legs = g('legs'); this.body = g('body');
   }
