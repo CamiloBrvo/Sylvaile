@@ -6,6 +6,10 @@
 
 Vole librement, pose-toi où tu veux, et réveille douze grandes fleurs pour ramener la lumière. L'une d'elles attend dans la cabane du garde forestier. Pas de chronomètre ni de fin de partie brutale : au pire, un geai te bouscule un peu.
 
+[![Extraits de la bande-annonce de Sylvaile](docs/trailer.gif)](docs/trailer.mp4)
+
+**[Voir la bande-annonce avec le son (30 s)](docs/trailer.mp4)**
+
 | | |
 |---|---|
 | ![Une biche, un lapin et un morpho bleu dans la clairière](docs/biche.jpg) | ![Un renard assis sur le sentier regarde passer un machaon](docs/renard.jpg) |

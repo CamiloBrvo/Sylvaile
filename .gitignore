@@ -13,3 +13,5 @@ blender/cabin.blend
 blender/cave.blend
 # height caches, rebuilt by the scripts
 *.npy
+# Full quality trailer (the light one is docs/trailer.mp4)
+videos
