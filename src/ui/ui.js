@@ -92,17 +92,17 @@ export function createUI({ root, butterflies = [], settings = {} }) {
     </div>
   </section>
 
-  <section class="screen column menu" data-screen="menu" aria-label="Menu principal">
-    <header class="stage" style="--i:0">
-      <h1 class="wordmark">Sylvaile</h1>
-      <p class="lede">Les fleurs dorment dans la vieille forêt. Pose-toi sur elles pour ramener la lumière.</p>
-    </header>
-    <nav class="items stage" style="--i:1">
-      ${item('play', 'S’envoler', 'primary')}
-      ${item('settings', 'Réglages')}
-      ${item('controls', 'Commandes')}
-    </nav>
-    <div class="specimen stage" style="--i:2" role="group" aria-label="Choix du papillon">
+  <section class="screen menu" data-screen="menu" aria-label="Menu principal">
+    <h1 class="sr">Sylvaile</h1>
+    <div class="menu-main stage" style="--i:2">
+      <p class="lede">Douze fleurs dorment dans la vieille forêt. Pose-toi sur elles pour ramener la lumière.</p>
+      <nav class="items">
+        ${item('play', 'S’envoler', 'primary')}
+        ${item('settings', 'Réglages')}
+        ${item('controls', 'Commandes')}
+      </nav>
+    </div>
+    <div class="specimen stage" style="--i:3" role="group" aria-label="Choix du papillon">
       <div class="specimen-head">
         <button type="button" class="arrow" data-nav data-action="prev" aria-label="Papillon précédent">‹</button>
         <h2 class="specimen-name" aria-live="polite"></h2>
@@ -553,6 +553,7 @@ export function createUI({ root, butterflies = [], settings = {} }) {
       return () => listeners.get(event).delete(cb);
     },
     setLoading,
+    get screen() { return current; },
     showMenu() { resetToast(); show('menu'); },
     showHUD() { show('hud'); },
     // Only interrupts flight: losing pointer lock must not replace the end screen or a menu.

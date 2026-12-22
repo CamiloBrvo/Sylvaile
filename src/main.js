@@ -1,3 +1,4 @@
+import { makeTitle } from './world/title.js';
 import * as THREE from 'three';
 import { loadWorld, KINDS } from './world/world.js';
 import { U } from './world/materials.js';
@@ -27,7 +28,7 @@ renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;
 let tier = TIERS.includes(settings.quality) ? settings.quality : TIERS[Math.min(TIERS.indexOf(guessTier(renderer)), TIERS.includes(saved.autoTier) ? TIERS.indexOf(saved.autoTier) : 9)];
 if (TIERS.includes(Q.get('q'))) tier = Q.get('q'); const loadTier = tier, qNote = () => ui.setQualityInfo?.((settings.quality === 'auto' ? `Auto : ${LABEL[tier]}` : '') + (QUAL[tier].tex !== QUAL[loadTier].tex || QUAL[tier].lite !== QUAL[loadTier].lite ? `${settings.quality === 'auto' ? ' · ' : ''}textures ajustées au prochain lancement` : ''));
 const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(58, 1, .06, 320);
-const hemi = new THREE.HemisphereLight(0x9ccfd2, 0x5f6a3a, 1.5), sun = new THREE.DirectionalLight(0xffe2ab, 5.2); const lamp = new THREE.PointLight(0xfff0d8, 0, 7, 1.2); scene.add(hemi, sun, sun.target, lamp);   // lamp: faint glow around the player so shaded bark stays readable
+let title, menuPan = 0; const hemi = new THREE.HemisphereLight(0x9ccfd2, 0x5f6a3a, 1.5), sun = new THREE.DirectionalLight(0xffe2ab, 5.2); const lamp = new THREE.PointLight(0xfff0d8, 0, 7, 1.2); scene.add(hemi, sun, sun.target, lamp);   // lamp: faint glow around the player so shaded bark stays readable
 const order = [...SPECIES]; order.sort((a, b) => (b.id === species) - (a.id === species));
 const ui = createUI({ root: document.getElementById('ui'), butterflies: order, settings }), audio = createAudio();
 audio.setVolumes(settings); ui.setLoading(0);
@@ -114,11 +115,12 @@ function step(dt) {
   bloomK = damp(bloomK, blooms / NF(), .8, dt); post.glow = state === 'menu' ? .7 : bloomK; W.motes.mat.uniforms.uGlow.value = bloomK; W.sky.uniforms.uGlow.value = bloomK; weather.finale = blooms === NF(); weather.update(dt, camera, fly.pos); const wc = weather.c;
   sun.intensity = (5.0 + 1.3 * bloomK) * wc.sun; hemi.intensity = (1.85 + .35 * bloomK) * wc.hemi; hemi.color.setRGB(lerp(.33, .40, wc.cloud), lerp(.62, .50, wc.cloud), lerp(.65, .56, wc.cloud)); post.mComp.uniforms.uFogK.value = wc.fog; post.mComp.uniforms.uShaftK.value = wc.shaft; W.motes.mat.uniforms.uGlow.value *= 1 - wc.rain;
   const f = post.mFinal.uniforms;
-  if (state === 'menu') { tMenu += dt; post.mComp.uniforms.uAll.value = 1; fly.sync(dt); const a = W.menuCam + Math.sin(tMenu * .12) * .16, r = 1.75, p = fly.pos; camera.position.set(p.x + Math.sin(a) * r, p.y + .42 + Math.sin(tMenu * .17) * .07, p.z + Math.cos(a) * r);
-    const asp = camera.aspect, off = .26 * Math.min(asp / 1.6, 1.2); _v.set(Math.cos(a), 0, -Math.sin(a)); camera.lookAt(p.x - _v.x * off * 1.35, p.y - .03, p.z - _v.z * off * 1.35); if (camera.fov !== 46) { camera.fov = 46; camera.updateProjectionMatrix(); } fly.fov = 46;
-    f.uDof.value = QUAL[tier].dof; f.uFocus.value = camera.position.distanceTo(p); }
+  if (state === 'menu') { tMenu += dt; post.mComp.uniforms.uAll.value = 1; fly.sync(dt); const a = W.menuCam + Math.sin(tMenu * .12) * .07, r = 2.25 * Math.max(1, 1.25 / camera.aspect), p = fly.pos; camera.position.set(p.x + Math.sin(a) * r, p.y + .16 + Math.sin(tMenu * .17) * .04, p.z + Math.cos(a) * r);
+    menuPan = damp(menuPan, ui.screen === 'menu' || ui.screen === 'loading' ? 0 : .62 * Math.min(1, camera.aspect / 1.6), 4, dt); camera.lookAt(p.x - Math.cos(a) * menuPan, p.y + .30 * r / 2.25, p.z + Math.sin(a) * menuPan);   // settings and controls: slide the flower to the right, clear of the text if (camera.fov !== 42) { camera.fov = 42; camera.updateProjectionMatrix(); } fly.fov = 42;
+    f.uDof.value = QUAL[tier].dof * .42; f.uFocus.value = camera.position.distanceTo(p); }
   else { if (state === 'play') { stats.t += dt; fly.gust = weather.gust; fly.update(dt, keys); hud(dt); if (mapOpen) ui.updateMap?.(mapState()); } else if (state === 'end') fly.update(dt, keys);
     f.uDof.value = damp(f.uDof.value, fly.landed ? .55 * QUAL[tier].dof : 0, 3, dt); f.uFocus.value = camera.position.distanceTo(fly.pos); }
+  title.update(dt, camera, state === 'menu' && ui.screen === 'menu', camera.position.distanceTo(fly.pos) + .5);
   U.uPlayer.value.copy(fly.pos); lamp.position.copy(fly.pos).lerp(camera.position, .75); lamp.position.y += .3; lamp.intensity = damp(lamp.intensity, state === 'menu' ? 0 : fly.landed ? 1.1 : .7, 3, dt); cabin(dt); guide.update(dt, fly.pos, time, state === 'play'); marker(); blob(); updateOthers(dt);
   const st = W.layout.stream; let wd = Math.hypot(fly.pos.x - W.layout.pool[0], fly.pos.z - W.layout.pool[1]) - 8; for (const [x, z] of st) wd = Math.min(wd, Math.hypot(fly.pos.x - x, fly.pos.z - z)); wd = Math.max(wd, 0) + Math.max(0, fly.pos.y - 2) * .7;
   audio.update(dt, { speed01: state === 'play' ? fly.speed01 : 0, flap01: state === 'play' || state === 'end' ? bf[species].flap01 : 0, landed: fly.landed || state === 'menu', water01: smoothstep(22 - wd, 0, 22), blooms01: bloomK, timeOfDay01: .5, rain01: wc.rain, wind01: clamp((wc.wind - 1) / 2.1, 0, 1), storm01: wc.storm, snow01: wc.snow, fire01: fire, indoor01: indoor, shelter01: weather.shelter });
@@ -142,7 +144,7 @@ async function init() {
   const cv = Object.assign(document.createElement('canvas'), { width: 64, height: 64 }), cx = cv.getContext('2d'), gr = cx.createRadialGradient(32, 32, 2, 32, 32, 31); gr.addColorStop(0, '#000f'); gr.addColorStop(1, '#0000'); cx.fillStyle = gr; cx.fillRect(0, 0, 64, 64);
   W.blob = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(cv), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 })); scene.add(W.blob);
   for (const s of SPECIES) { bf[s.id] = new Butterfly(W.butterflies[s.id], 1); scene.add(bf[s.id].root); }
-  const az = Math.atan2(sd.x, sd.z); W.menuCam = az + Math.PI - .55; W.menuYaw = W.menuCam - 1.05;
+  const az = Math.atan2(sd.x, sd.z); W.menuCam = 2.79; W.menuYaw = W.menuCam - 1.05; title = await makeTitle(scene); W.fx.push(title.mesh);
   fly = new Flight(W, camera, bf[species]); setSpecies(species);
   fly.on.land = s => { audio.play('land'); W.motes.burst(fly.pos, 14, .8, .8, [.8, .75, .5]); if (s.flower) bloom(s.flower); else if (s.kind > 0 && !stats.kinds.has(s.kind)) { stats.kinds.add(s.kind); ui.toast(KINDS[s.kind][1], 'Premier atterrissage'); } };
   fly.on.nospot = () => hint('Approche-toi d’une surface pour te poser', 2);
