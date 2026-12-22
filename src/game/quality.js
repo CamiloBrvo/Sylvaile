@@ -1,10 +1,10 @@
 // Quality levels, first guess from the graphics chip, then a governor that follows the measured frame time.
 export const TIERS = ['minimal', 'low', 'medium', 'high'];
 export const QUAL = {
-  minimal: { dpr: .8, grass: 11, steps: 0, ao: 0, msaa: 0, cull: .5, rain: .22, dof: 0, tex: 512, shadow: 2048, lite: true, others: 4, minScale: .55 },
-  low: { dpr: 1, grass: 18, steps: 10, ao: 0, msaa: 0, cull: .62, rain: .4, dof: 0, tex: 1024, shadow: 2048, lite: true, others: 7, minScale: .65 },
-  medium: { dpr: 1.25, grass: 27, steps: 18, ao: 1, msaa: 4, cull: .82, rain: .7, dof: 1, tex: 1024, shadow: 4096, lite: false, others: 13, minScale: .7 },
-  high: { dpr: 1.5, grass: 36, steps: 26, ao: 1, msaa: 4, cull: 1, rain: 1, dof: 1, tex: 2048, shadow: 4096, lite: false, others: 13, minScale: .7 } };
+  minimal: { dpr: .8, grass: 11, steps: 0, ao: 0, msaa: 0, cull: .5, rain: .22, dof: 0, tex: 512, shadow: 2048, lite: true, others: 4, fur: 0, fauna: { deer: 2, fox: 1, rabbit: 2, jay: 3 }, minScale: .55 },
+  low: { dpr: 1, grass: 18, steps: 10, ao: 0, msaa: 0, cull: .62, rain: .4, dof: 0, tex: 1024, shadow: 2048, lite: true, others: 7, fur: 7, fauna: { deer: 2, fox: 1, rabbit: 3, jay: 3 }, minScale: .65 },
+  medium: { dpr: 1.25, grass: 27, steps: 18, ao: 1, msaa: 4, cull: .82, rain: .7, dof: 1, tex: 1024, shadow: 4096, lite: false, others: 13, fur: 15, fauna: { deer: 4, fox: 2, rabbit: 5, jay: 4 }, minScale: .7 },
+  high: { dpr: 1.5, grass: 36, steps: 26, ao: 1, msaa: 4, cull: 1, rain: 1, dof: 1, tex: 2048, shadow: 4096, lite: false, others: 13, fur: 18, fauna: { deer: 4, fox: 2, rabbit: 5, jay: 4 }, minScale: .7 } };
 export const LABEL = { minimal: 'minimale', low: 'basse', medium: 'moyenne', high: 'haute' };
 
 export function guessTier(renderer) {

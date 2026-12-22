@@ -25,7 +25,7 @@ const MAX_BYTES_V1 = 12 * MB; // contract: "No GLB over 12 MB" (MiB)
 const MAX_BYTES_V2 = 22 * MB; // QUALITY PASS v2: "a GLB may weigh up to 22 MB"
 const WARN_FRACTION = 0.9; // early warning at 90% of the limit
 const MAX_TEXTURE_PX = 2048;
-const ALLOWED_PREFIXES = ['bark_', 'rock_', 'leaf_', 'plant_', 'wing_', 'body_', 'glow_', 'moss_'];
+const ALLOWED_PREFIXES = ['bark_', 'rock_', 'leaf_', 'plant_', 'wing_', 'body_', 'glow_', 'moss_', 'fur_', 'feather_', 'eye_'];
 const EPS = 1e-6;
 const MODE_TRIANGLES = 4;
 const COMPONENT_FLOAT = 5126;
@@ -59,6 +59,11 @@ const CONTRACT = {
   'morpho.glb': { nodes: { butterfly } },
   'brimstone.glb': { nodes: { butterfly } },
   'apollo.glb': { nodes: { butterfly } },
+  // skinned animals: free node list (rig), see docs/ANIMALS.md
+  'deer.glb': { nodes: {}, open: true },
+  'fox.glb': { nodes: {}, open: true },
+  'rabbit.glb': { nodes: {}, open: true },
+  'jay.glb': { nodes: {}, open: true },
   'trees.glb': {
     nodes: {
       tree_giant_a: lods(60000, 14000, 4000), tree_giant_b: lods(60000, 14000, 4000), tree_giant_c: lods(60000, 14000, 4000),

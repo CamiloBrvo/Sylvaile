@@ -601,6 +601,23 @@ export function createAudio({ context = null } = {}) {
       [93, 98, 102].forEach((m, i) => kalimba(m, t + 0.55 + i * 0.13, 0.014, rand(-0.6, 0.6), n.sfx));
       swish(t, { from: 1600, to: 5200, dur: 1.2, level: 0.02 });
     },
+    // the jay's rasping cry: two harsh bursts, each made of quick grains
+    jay(t) {
+      for (const [at, len] of [[0, 14], [0.42, 18]]) for (let i = 0; i < len; i++) {
+        const k = i / len, level = 0.1 * Math.sin(Math.PI * Math.min(1, k * 1.15 + 0.08));
+        swish(t + at + i * 0.0165, { from: 2500 - k * 500, to: 1900 - k * 350, dur: 0.015, level, q: 3.2 });
+        if (i % 2) swish(t + at + i * 0.0165, { from: 4300, to: 3500, dur: 0.012, level: level * 0.5, q: 2.4 });
+      }
+    },
+    // feathers beating close by
+    wings(t) { for (let i = 0; i < 7; i++) swish(t + i * 0.17, { from: 700, to: 190, dur: 0.12, level: 0.2 * (1 - i / 9), type: 'lowpass' }); },
+    // knocked in mid-air: a soft thud and a flutter
+    bump(t) {
+      const env = gain(0, n.sfx), stop = envelope(env.gain, t, 0.22, 0.006, 0.02, 0.24), o = osc('sine', 170, t, stop, env);
+      o.frequency.exponentialRampToValueAtTime(58, t + 0.2); release(o, env);
+      for (let i = 0; i < 9; i++) swish(t + 0.05 + i * 0.055, { from: 900, to: 380, dur: 0.045, level: 0.13 * (1 - i / 10) });
+      kalimba(57, t + 0.02, 0.05, 0, n.sfx); kalimba(52, t + 0.13, 0.04, 0, n.sfx);
+    },
     // unfolding a page: two dry rustles
     map(t) {
       swish(t, { from: 1700, to: 3800, dur: 0.16, level: 0.14, q: 0.6 });

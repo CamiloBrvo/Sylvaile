@@ -71,7 +71,7 @@ export function patch(mat, { wind = false, leaf = 0, snow = 1, moss = 0, terrain
         vec3 irradiance = wrapNL * directLight.color + directLight.color * vec3(1.05,1.15,.45) * back * ${leaf.toFixed(2)};`))
         .replace('#include <normal_fragment_begin>', 'vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;')
         .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
-          { float cd = length(vViewPosition); float ign = fract(52.9829189*fract(dot(gl_FragCoord.xy, vec2(.06711056,.00583715)))); ${/^(cf|wing)/.test(key) ? '' : 'if (cd < 1.7 && ign > (cd-1.)/.7) discard;'} }`);
+          { float cd = length(vViewPosition); float ign = fract(52.9829189*fract(dot(gl_FragCoord.xy, vec2(.06711056,.00583715)))); ${/^(cf|wing|fur)/.test(key) ? '' : 'if (cd < 1.7 && ign > (cd-1.)/.7) discard;'} }`);
     }
     if (key === 'treeleaf') f = f.replace('#include <color_fragment>', 'diffuseColor.rgb *= mix(vColor.rgb, vec3(1.), .22) * 1.12;');
     if (moss) f = f.replace('#include <color_fragment>', /* glsl */`#include <color_fragment>

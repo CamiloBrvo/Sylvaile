@@ -180,6 +180,7 @@ export function createUI({ root, butterflies = [], settings = {} }) {
   </section>
 
   <section class="screen hud" data-screen="hud" aria-label="En vol">
+    <div class="danger" aria-hidden="true"></div>
     <div class="blooms" role="img"></div>
     <p class="hint"><kbd>Échap</kbd> Pause</p>
     <div class="flight" aria-hidden="true">
@@ -567,6 +568,7 @@ export function createUI({ root, butterflies = [], settings = {} }) {
     get mapView() { return map.view; },
     setQualityInfo(text) { $('.quality-info').textContent = text ?? ''; },
     setWeather,
+    setDanger,
     setSetting(key, value) { setSetting(key, value, true); },
     fade,
     get current() { return current; },

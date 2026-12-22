@@ -184,6 +184,8 @@
 /* more than eight flowers: two short rows */
 .ui .hud .blooms.many { display: grid; grid-template-columns: repeat(var(--cols), max-content); gap: .1em .15em; top: 1em; }
 .ui .hud .blooms.many .flower { width: 2.2em; height: 2.2em; }
+.ui .danger { position: absolute; inset: 0; opacity: 0; background: radial-gradient(ellipse 72% 74% at 50% 50%, transparent 62%, rgba(96, 26, 10, .62) 100%); transition: opacity .5s var(--ease); }
+.ui .danger.is-on { opacity: 1; }
 .ui .hud .hint { position: absolute; top: 1.7em; right: 1.8em; color: var(--ink-soft); font-size: .95em; }
 .ui .flight { position: absolute; left: 1.8em; bottom: 1.6em; width: 7.5em; }
 .ui .flight svg { display: block; width: 100%; overflow: visible; filter: drop-shadow(0 1px 2px rgba(var(--deep), .9)); }

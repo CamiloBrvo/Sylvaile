@@ -18,12 +18,12 @@ const kindOf = n => KINDS.findIndex(([r]) => r.test(n));
 
 export async function loadWorld(scene, renderer, onProgress, quality) {
   LITE.on = quality.lite;
-  const mgr = new THREE.LoadingManager(); mgr.onProgress = (_, a, b) => onProgress(.7 * a / Math.max(b, 29));
+  const mgr = new THREE.LoadingManager(); mgr.onProgress = (_, a, b) => onProgress(.7 * a / Math.max(b, 34));
   const gl = new GLTFLoader(mgr).setMeshoptDecoder(MeshoptDecoder), tl = new THREE.TextureLoader(mgr);
   const base = import.meta.env.BASE_URL;
   const model = n => gl.loadAsync(`${base}models/${n}.glb`).catch(e => (console.warn('[assets] missing', n, e.message), null));
   const tex = async (n, srgb) => { const t = await tl.loadAsync(`${base}textures/${n}.jpg`); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; if (srgb) t.colorSpace = THREE.SRGBColorSpace; return t; };
-  const kinds = ['monarch', 'admiral', 'skipper', 'peacock', 'machaon', 'morpho', 'brimstone', 'apollo'], flying = Promise.all(kinds.map(model));
+  const kinds = ['monarch', 'admiral', 'skipper', 'peacock', 'machaon', 'morpho', 'brimstone', 'apollo'], flying = Promise.all(kinds.map(model)), beasts = ['deer', 'fox', 'rabbit', 'jay'], living = Promise.all(beasts.map(model));
   const [layout, field, terrain, trees, rocks, plants, flowersG, cabinG, ...T] = await Promise.all([
     fetch(`${base}layout.json`).then(r => r.json()), fetch(`${base}field.bin`).then(r => r.arrayBuffer()).then(b => new Float32Array(b)),
     model('terrain'), model('trees'), model('rocks'), model('plants'), model('flowers'), model('cabin'),
@@ -35,7 +35,7 @@ export async function loadWorld(scene, renderer, onProgress, quality) {
   U.uField.value = ft; U.uFieldSize.value = S;
   const sample = (x, z, c = 0) => { const u = THREE.MathUtils.clamp((x / S + .5) * (N - 1), 0, N - 1.001), v = THREE.MathUtils.clamp((z / S + .5) * (N - 1), 0, N - 1.001), i = u | 0, j = v | 0, a = u - i, b = v - j, f = (p, q) => field[(q * N + p) * 4 + c];
     return (f(i, j) * (1 - a) + f(i + 1, j) * a) * (1 - b) + (f(i, j + 1) * (1 - a) + f(i + 1, j + 1) * a) * b; };
-  const W = { layout, sample, butterflies: Object.fromEntries((await flying).map((g, i) => [kinds[i], g])), pools: [], plants };
+  const W = { layout, sample, butterflies: Object.fromEntries((await flying).map((g, i) => [kinds[i], g])), pools: [], plants, beasts: Object.fromEntries((await living).map((g, i) => [beasts[i], g])) }; Object.values(W.beasts).forEach(g => g?.scene.traverse(o => o.isMesh && capTexture(o.material.map, quality.tex)));
   onProgress(.75); await tick();
 
   // ---- asset library: name -> [{geometry, material, solid}]

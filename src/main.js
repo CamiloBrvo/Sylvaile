@@ -6,6 +6,7 @@ import { Post } from './world/post.js';
 import { Weather, WEATHERS } from './world/weather.js';
 import { Butterfly } from './game/butterfly.js';
 import { Flight } from './game/flight.js';
+import { Fauna } from './game/fauna.js';
 import { Guide, SPECIES_FR } from './game/guide.js';
 import { QUAL, TIERS, LABEL, Governor, guessTier } from './game/quality.js';
 import { createUI } from './ui/ui.js';
@@ -38,7 +39,7 @@ const order = [...SPECIES]; order.sort((a, b) => (b.id === species) - (a.id === 
 const ui = createUI({ root: document.getElementById('ui'), butterflies: order, settings }), audio = createAudio();
 audio.setVolumes(settings); ui.setLoading(0);
 
-let W, post, weather, guide, fly, mapOpen = false, hintT = 0, scentUsed = false, bf = {}, others = [], state = 'loading', time = 0, blooms = 0, bloomK = 0, anims = [], stats, tMenu = 0, fade = 0;
+let W, post, weather, guide, fauna, fly, mapOpen = false, hintT = 0, scentUsed = false, bf = {}, others = [], state = 'loading', time = 0, blooms = 0, bloomK = 0, anims = [], stats, tMenu = 0, fade = 0;
 const keys = { fwd: 0, back: 0, left: 0, right: 0, up: 0, down: 0, boost: 0 };
 const MAP = { KeyW: 'fwd', KeyZ: 'fwd', ArrowUp: 'fwd', KeyS: 'back', ArrowDown: 'back', KeyA: 'left', KeyQ: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right', Space: 'up', ControlLeft: 'down', KeyC: 'down', ShiftLeft: 'boost', ShiftRight: 'boost' };
 
@@ -49,7 +50,7 @@ const lock = () => { try { const p = canvas.requestPointerLock?.(); p?.catch?.((
 function bakeShadows() { W.showAll(); renderer.shadowMap.needsUpdate = true; renderer.setRenderTarget(null); renderer.render(scene, camera); }
 
 function setSpecies(id) { species = id; for (const k in bf) bf[k].root.visible = k === id; fly.butterfly = bf[id]; save(); }
-function toMenu() { fly.turn = null; bf[species].root.visible = true;
+function toMenu() { fly.turn = null; ui.setDanger?.(false); bf[species].root.visible = true;
   state = 'menu'; ui.setPrompt(null); document.exitPointerLock?.(); clearKeys(); audio.setScene('menu'); const f = W.menuFlower; fly.mode = 'menu'; fly.pos.copy(f.top).y += .09; fly.surface = { normal: new THREE.Vector3(0, 1, 0), flower: f };
   fly.quat.setFromEuler(new THREE.Euler(0, W.menuYaw, 0)); tMenu = 0; resetFlowers();
 }
@@ -57,7 +58,7 @@ const woken = [];
 function resetFlowers() { blooms = 0; woken.length = 0; anims = []; W.flowers.forEach((f, i) => { f.bloomed = false; f.set(0, .1); post.life[i].set(0, 0, 0, 0); }); post.mComp.uniforms.uAll.value = 0; stats = { t: 0, kinds: new Set(), ended: false }; ui.setProgress(0, NF(), W.flowers.map(f => f.species)); guide?.reset(); }
 function newFlowers() { W.scatter(Q.has('seed') ? +Q.get('seed') : Math.floor(Math.random() * 1e9)); }
 function start() {
-  newFlowers(); resetFlowers(); bakeShadows(); state = 'play'; audio.setScene('game'); fly.spawn(...W.layout.spawn); fly.snapCam = true; clearKeys();
+  newFlowers(); resetFlowers(); bakeShadows(); fauna.reset(); fauna.shy = species === 'peacock' ? .6 : 1; state = 'play'; audio.setScene('game'); fly.spawn(...W.layout.spawn); fly.snapCam = true; clearKeys();
   setTimeout(() => state === 'play' && ui.toast('La forêt endormie', `Pose-toi sur les ${NF()} grandes fleurs pour les réveiller`), 1200); setTimeout(() => state === 'play' && !scentUsed && hint('F : suivre le parfum   ·   Tab : carte', 9), 6500);
 }
 function bloom(f) {
@@ -129,7 +130,7 @@ function step(dt) {
   else { if (state === 'play') { stats.t += dt; fly.gust = weather.gust; fly.update(dt, keys); hud(dt); if (mapOpen) ui.updateMap?.(mapState()); } else if (state === 'end') fly.update(dt, keys);
     f.uDof.value = damp(f.uDof.value, fly.landed ? .55 * QUAL[tier].dof : 0, 3, dt); f.uFocus.value = camera.position.distanceTo(fly.pos); }
   title.update(dt, camera, state === 'menu' && ui.screen === 'menu', camera.position.distanceTo(fly.pos) + .5);
-  U.uPlayer.value.copy(fly.pos); lamp.position.copy(fly.pos).lerp(camera.position, .75); lamp.position.y += .3; lamp.intensity = damp(lamp.intensity, state === 'menu' ? 0 : fly.landed ? 1.1 : .7, 3, dt); cabin(dt); guide.update(dt, fly.pos, time, state === 'play'); marker(); blob(); updateOthers(dt); camera.updateMatrixWorld();
+  U.uPlayer.value.copy(fly.pos); lamp.position.copy(fly.pos).lerp(camera.position, .75); lamp.position.y += .3; lamp.intensity = damp(lamp.intensity, state === 'menu' ? 0 : fly.landed ? 1.1 : .7, 3, dt); cabin(dt); guide.update(dt, fly.pos, time, state === 'play'); marker(); blob(); updateOthers(dt); camera.updateMatrixWorld(); fauna.update(dt, camera, fly, state === 'play', wc);
   const st = W.layout.stream; let wd = Math.hypot(fly.pos.x - W.layout.pool[0], fly.pos.z - W.layout.pool[1]) - 8; for (const [x, z] of st) wd = Math.min(wd, Math.hypot(fly.pos.x - x, fly.pos.z - z)); wd = Math.max(wd, 0) + Math.max(0, fly.pos.y - 2) * .7;
   audio.update(dt, { speed01: state === 'play' ? fly.speed01 : 0, flap01: state === 'play' || state === 'end' ? bf[species].flap01 : 0, landed: fly.landed || state === 'menu', water01: smoothstep(22 - wd, 0, 22), blooms01: bloomK, timeOfDay01: .5, rain01: wc.rain, wind01: clamp((wc.wind - 1) / 2.1, 0, 1), storm01: wc.storm, snow01: wc.snow, fire01: fire, indoor01: indoor, shelter01: weather.shelter });
 }
@@ -158,8 +159,11 @@ async function init() {
   fly.on.land = s => { audio.play('land'); W.motes.burst(fly.pos, 14, .8, .8, [.8, .75, .5]); if (s.flower) bloom(s.flower); else if (s.kind > 0 && !stats.kinds.has(s.kind)) { stats.kinds.add(s.kind); ui.toast(KINDS[s.kind][1], 'Premier atterrissage'); } };
   fly.on.nospot = () => hint('Approche-toi d’une surface pour te poser', 2);
   fly.on.takeoff = p => { audio.play('takeoff'); W.motes.burst(p, 16, 1, .8, [.9, .85, .6]); };
-  makeOthers(); resize(); toMenu(); bakeShadows(); weather.bakeShelter([W.grass.mesh, W.skyMesh, ...W.flowers.map(f => f.group), ...Object.values(bf).map(b => b.root), ...others.map(b => b.root), W.marker, W.blob, ...W.fx]); if (settings.weather !== 'auto') weather.force(settings.weather); ui.setWeather?.(weather.id); renderer.compile(post.overlay, camera); step(.016); draw(); ui.setLoading(1);   // rain, snow and trail shaders are ready before they are needed
-  const dbg = { kinds: KINDS, guide, gov, scent, toggleMap, get tier() { return tier; }, get mapOpen() { return mapOpen; }, W, weather, audio, fly, post, ui, keys, U, camera, renderer, scene, step, draw, bloom, start, toMenu, setSpecies, sun, hemi, bakeShadows, get state() { return state; }, set state(v) { state = v; }, get fps() { return 1000 / ema; }, get stats() { return stats; }, ready: true };
+  fauna = new Fauna(W, scene, W.beasts, QUAL[loadTier]);
+  fauna.on.warn = () => { audio.play('jay'); hint('Un geai t’a repéré : éloigne-toi ou pose-toi', 3.5); }; fauna.on.attack = () => { audio.play('jay'); audio.play('wings'); ui.setDanger?.(true); };
+  fauna.on.escape = () => { ui.setDanger?.(false); hint('Le geai abandonne', 2.5); }; fauna.on.hit = () => { ui.setDanger?.(false); audio.play('bump'); W.motes.burst(fly.pos, 40, 1.6, 1.3, [1, .8, .5]); hint('Bousculé ! Le geai retourne à sa branche', 3); };
+  makeOthers(); resize(); toMenu(); bakeShadows(); weather.bakeShelter([W.grass.mesh, W.skyMesh, ...W.flowers.map(f => f.group), ...Object.values(bf).map(b => b.root), ...others.map(b => b.root), ...fauna.roots, W.marker, W.blob, ...W.fx]); if (settings.weather !== 'auto') weather.force(settings.weather); ui.setWeather?.(weather.id); renderer.compile(post.overlay, camera); step(.016); draw(); ui.setLoading(1);   // rain, snow and trail shaders are ready before they are needed
+  const dbg = { kinds: KINDS, fauna, guide, gov, scent, toggleMap, get tier() { return tier; }, get mapOpen() { return mapOpen; }, W, weather, audio, fly, post, ui, keys, U, camera, renderer, scene, step, draw, bloom, start, toMenu, setSpecies, sun, hemi, bakeShadows, get state() { return state; }, set state(v) { state = v; }, get fps() { return 1000 / ema; }, get stats() { return stats; }, ready: true };
   Object.defineProperties(window.__papillon, Object.getOwnPropertyDescriptors(dbg));
   const lo = W.layout; ui.setMapData?.({ radius: lo.radius, stream: lo.stream, paths: lo.paths, pool: lo.pool, cabin: lo.cabin, cliffs: [...lo.objects.cliff_a, ...lo.objects.cliff_b].map(o => [o[0], o[2]]), trees: ['tree_giant_a', 'tree_giant_b', 'tree_giant_c', 'tree_mid_a', 'tree_mid_b', 'pine_a', 'pine_b'].flatMap(n => (lo.objects[n] ?? []).filter(o => Math.hypot(o[0], o[2]) < lo.radius + 6).map(o => [o[0], o[2], (n.includes('giant') ? 6 : n.includes('mid') ? 3.4 : 2.4) * o[4]])) }); qNote();
   bindInput(); bindUI(); ui.showMenu(); requestAnimationFrame(t => { last = t; loop(t); });

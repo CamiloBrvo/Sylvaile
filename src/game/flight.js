@@ -9,7 +9,9 @@ export class Flight {
   constructor(world, camera, butterfly) {
     Object.assign(this, { world, camera, butterfly }); this.pos = V(); this.vel = V(); this.quat = new THREE.Quaternion(); this.mode = 'menu'; this.yaw = Math.PI; this.pitch = 0; this.bodyYaw = Math.PI; this.bank = 0; this.camPos = V(); this.camDist = 2.6; this.fov = 58; this.target = null; this.landings = 0; this.on = {}; this.t = 0; this.speed01 = 0; this.climb = 0; this.walk = 0; this.surface = null;
   }
-  spawn(x, z, h = 2.4) { this.pos.set(x, this.world.sample(x, z) + h, z); this.vel.set(0, 0, 0); this.yaw = this.bodyYaw = Math.PI; this.pitch = -.05; this.mode = 'fly'; this.landings = 0; this.snapCam = true; }
+  /** Bumped by a bird: a short tumble, nothing worse. */
+  hit(dir) { if (this.mode === 'landing') this.mode = 'fly'; if (this.mode !== 'fly') return; this.stun = .85; this.turn = null; this.vel.copy(dir).multiplyScalar(5.5); this.vel.y = -1.2; }
+  spawn(x, z, h = 2.4) { this.stun = 0; this.pos.set(x, this.world.sample(x, z) + h, z); this.vel.set(0, 0, 0); this.yaw = this.bodyYaw = Math.PI; this.pitch = -.05; this.mode = 'fly'; this.landings = 0; this.snapCam = true; }
   get landed() { return this.mode === 'landed'; }
   look(dx, dy) { this.yaw -= dx; this.pitch = clamp(this.pitch - dy, -1.25, 1.15); }
   dir(out = V()) { const c = Math.cos(this.pitch); return out.set(Math.sin(this.yaw) * c, Math.sin(this.pitch), Math.cos(this.yaw) * c); }
@@ -46,6 +48,7 @@ export class Flight {
   takeOff() { const n = this.surface.normal; this.vel.copy(n).multiplyScalar(3.4).addScaledVector(UP, 1.6).addScaledVector(this.dir(), 1.2); this.mode = 'fly'; this.bodyYaw = this.yaw; this.on.takeoff?.(this.pos); this.coyote = .5; }
 
   update(dt, k) {
+    if (this.stun > 0) { this.stun -= dt; if (this.mode === 'fly') { k = { fwd: 0, back: 0, left: 0, right: 0, up: 0, down: 0, boost: 0 }; this.want = 0; } }
     this.t += dt; const W = this.world, right = V().set(-Math.cos(this.yaw), 0, Math.sin(this.yaw)), d = this.dir();
     this.walk = 0;
     // back key: turn around, camera included, then keep flying that way (one half turn per press)
@@ -69,7 +72,7 @@ export class Flight {
       const n = Math.ceil(this.vel.length() * dt / .15) || 1; for (let i = 0; i < n; i++) this.step(dt / n);
       const hs = Math.hypot(this.vel.x, this.vel.z), wantYaw = hs > 1.2 ? Math.atan2(this.vel.x, this.vel.z) : this.yaw; let dy = Math.atan2(Math.sin(wantYaw - this.bodyYaw), Math.cos(wantYaw - this.bodyYaw));
       const py = this.bodyYaw; this.bodyYaw += dy * (1 - Math.exp(-7 * dt)); const rate = (this.bodyYaw - py) / Math.max(dt, 1e-3);
-      this.bank = damp(this.bank, clamp(-rate * .28 - (k.right - k.left) * -.38, -.95, .95), 6, dt);
+      this.bank = damp(this.bank, clamp(-rate * .28 - (k.right - k.left) * -.38, -.95, .95), 6, dt); if (this.stun > 0) this.bank = Math.sin(this.stun * 15) * 1.1 * Math.min(1, this.stun * 2);
       const pit = clamp(-this.vel.y / 9 - .10, -.7, .7), q = new THREE.Quaternion().setFromEuler(new THREE.Euler(pit, this.bodyYaw, this.bank, 'YXZ')); this.quat.slerp(q, 1 - Math.exp(-10 * dt));
       this.speed01 = clamp(this.vel.length() / 11, 0, 1); this.climb = damp(this.climb, clamp(this.vel.y / 4, -1, 1), 6, dt); this.boost = !!boost;
       if ((this.tk = (this.tk || 0) + 1) % 2 || !this.target) this.target = this.findSpot(); this.want = Math.max(0, (this.want || 0) - dt); if (this.want && this.target) { this.want = 0; this.land(this.findSpot() ?? this.target); }   // E pressed a little early still lands
