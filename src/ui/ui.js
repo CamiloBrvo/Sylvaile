@@ -5,16 +5,21 @@ import '@fontsource/alegreya-sans/400.css';
 import '@fontsource/alegreya-sans/500.css';
 import '@fontsource/alegreya-sans/700.css';
 import './ui.css';
+import { SPECIES, speciesId, flowerSVG } from './flowers.js';
+import { createMap } from './map.js';
 
 const CONTROLS = [
   [['Souris'], 'Orienter le vol'],
   [['Z', 'W', '↑'], 'Avancer'],
-  [['S', '↓'], 'Freiner'],
+  [['S', '↓'], 'Faire demi-tour'],
   [['Q', 'A', 'D', '←', '→'], 'Pencher'],
   [['Espace'], 'Monter'],
   [['Ctrl', 'C'], 'Descendre'],
   [['Maj'], 'Accélérer'],
   [['E', 'Clic'], 'Se poser, s’envoler'],
+  [['F'], 'Suivre le parfum'],
+  [['Tab'], 'Carte'],
+  [['M'], 'Changer la météo'],
   [['Échap'], 'Pause'],
 ];
 
@@ -24,28 +29,36 @@ const SLIDERS = [
   ['sfx', 'Forêt et effets', 0, 1, 0.05],
   ['sensitivity', 'Sensibilité de la souris', 0.3, 2, 0.05],
 ];
-const QUALITY = [['low', 'Basse'], ['medium', 'Moyenne'], ['high', 'Haute']];
+const CHOICES = {
+  quality: [['auto', 'Auto'], ['minimal', 'Minimale'], ['low', 'Basse'], ['medium', 'Moyenne'], ['high', 'Haute']],
+  weather: [['auto', 'Changeante'], ['clear', 'Éclaircie'], ['mist', 'Brume'], ['rain', 'Pluie'], ['storm', 'Orage'], ['snow', 'Neige']],
+};
+const CHOICE_LABELS = { quality: 'Qualité d’image', weather: 'Météo' };
+const isChoice = (key, v) => CHOICES[key].some(([id]) => id === v);
+
+// Pen drawings for the HUD weather indicator, one path each, slightly uneven on purpose.
+const CLOUD = 'M8.6 17.6C5.6 17.9 3.6 16.2 3.8 13.9C4 11.7 6 10.5 8 10.9C8.3 7.6 11 5.4 14.3 5.6C17.2 5.8 19.3 7.6 19.9 10.3C22.6 9.9 25.1 11.5 25 14C24.9 16.4 22.8 17.8 20.2 17.6C16.4 17.3 12.4 17.3 8.6 17.6';
+const WEATHER_ICONS = {
+  clear: ['Éclaircie', 'M14.2 9.2C17 9 19.1 11.2 19 14.1C18.9 16.8 16.8 18.9 13.9 18.8C11.1 18.7 9.1 16.6 9.2 13.8C9.3 11.2 11.3 9.3 14.7 9.4M14 5.6L14.2 2.4M20 8L22.3 5.8M22.6 14.1L25.7 13.9M19.9 19.8L22 22.2M13.9 22.5L13.8 25.6M8.2 19.9L5.9 22M5.5 14.2L2.4 14.1M8.1 8.2L6 5.9'],
+  mist: ['Brume', 'M7.5 8.5C10.5 6.8 13 9.8 16 8.6C18.2 7.7 19.8 7.6 21.5 8.4M3.6 13.4C7 11.8 9.8 14.8 13.5 13.5C16.9 12.3 20.5 14.6 24.6 12.9M6 18.4C9 17.1 11.6 19.5 15 18.3C17.8 17.3 20 18.9 22.4 18.1M9.5 23C12 22.1 14.5 23.7 18.2 22.6'],
+  rain: ['Pluie', `${CLOUD}M9.8 20.4L8.3 24.3M15 20.8L13.2 25.6M20 20.4L18.6 24`],
+  storm: ['Orage', `${CLOUD}M15.2 19L11.8 23.4L15.4 23L13.2 27.4M7.8 20.5L6.6 23.5M21.4 20.5L20 23.8`],
+  snow: ['Neige', 'M14 3.5C14.2 10 13.8 17.5 14 24.6M4.9 8.8C10.8 12 16.6 15.7 23.1 19.3M5 19.2C11 15.9 17 12.1 23 8.7M11.2 5L14 7.4L16.9 5.1M11.1 23L14 20.6L16.8 23M4.7 12.7L8.4 11L8.1 7.1M19.9 21L19.6 17.2L23.3 15.4M8.2 21L8.3 17.1L4.7 15.5M23.4 12.6L19.7 10.9L19.9 7'],
+};
+const weatherHTML = ([label, d]) => `<span>${label}</span><svg viewBox="0 0 28 29"><path d="${d}"/></svg>`;
+
+const choiceRow = (key) => {
+  const group = `<div class="choices ${key}" role="radiogroup" aria-labelledby="ui-${key}">
+          ${CHOICES[key].map(([v, l]) => `<button type="button" role="radio" data-nav data-action="choose" data-group="${key}" data-value="${v}"><span>${l}</span>${STROKE}</button>`).join('')}
+        </div>`;
+  return `
+      <div class="field">
+        <span class="field-name" id="ui-${key}">${CHOICE_LABELS[key]}</span>
+        ${key === 'quality' ? `<div class="with-note">${group}<p class="quality-info" aria-live="polite"></p></div>` : group}
+      </div>`;
+};
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-
-// Coneflower glyph. Petals hinge at the base of the cone: folded up = asleep, drooping = open.
-const PETALS = [ // [closed angle, open angle] in degrees, 0 = straight up
-  [-24, -100], [24, 100], [-16, -125], [16, 125], [-9, -150], [9, 150], [0, 180],
-];
-function flowerSVG(cls = '') {
-  const petals = PETALS.map(([c, o]) =>
-    `<path class="petal" style="--c:${c}deg;--o:${o}deg" d="M0 0C-3.6 -4 -4 -13.5 -1.3 -18.5Q0 -17 1.3 -18.5C4 -13.5 3.6 -4 0 0Z"/>`).join('');
-  return `<svg class="flower ${cls}" viewBox="-20 -19 40 41" aria-hidden="true">
-    <path class="stem" d="M0 2C1.5 9 -1.5 14 0 21"/><g>${petals}</g>
-    <g class="bud">
-      <path class="bud-body" d="M0 -15C3 -10.5 6.8 -6.5 6 -1.5C5.4 2.5 2.6 4 0 4S-5.4 2.5 -6 -1.5C-6.8 -6.5 -3 -10.5 0 -15Z"/>
-      <path class="bud-tip" d="M0 -15C1.6 -12.6 3.3 -10.6 4.4 -8.6Q2.2 -10 0 -7.6Q-2.2 -10 -4.4 -8.6C-3.3 -10.6 -1.6 -12.6 0 -15Z"/>
-      <path class="bud-seam" d="M0 -7.6C1.3 -3.5 .8 0 0 4M-6 -1.5Q-3.5 1 -2.4 3.6M6 -1.5Q3.5 1 2.4 3.6"/>
-    </g>
-    <path class="cone" d="M-6 2C-7 -6 -3.5 -9.5 0 -9.5S7 -6 6 2Q0 4.5 -6 2Z"/>
-    <g class="seeds"><circle cx="-2.6" cy="-4" r=".9"/><circle cx="1.4" cy="-6" r=".9"/><circle cx="2.8" cy="-1.8" r=".9"/><circle cx="-.6" cy="-.8" r=".9"/></g>
-  </svg>`;
-}
 
 // Hand-drawn pen stroke shown under the focused item.
 const STROKE = '<svg class="ink" viewBox="0 0 200 12" preserveAspectRatio="none" aria-hidden="true"><path d="M2 8C40 4.5 92 9.5 138 6.5C164 4.8 184 3.5 195 5.2C199 6 196 9.5 191 8"/></svg>';
@@ -54,7 +67,8 @@ const item = (action, label, extra = '') =>
   `<button type="button" class="item ${extra}" data-nav data-action="${action}"><span>${label}</span>${STROKE}</button>`;
 
 export function createUI({ root, butterflies = [], settings = {} }) {
-  const state = { master: 0.8, music: 0.7, sfx: 0.8, sensitivity: 1, invertY: false, quality: 'high', ...settings };
+  const state = { master: 0.8, music: 0.7, sfx: 0.8, sensitivity: 1, invertY: false, quality: 'auto', weather: 'auto', ...settings };
+  for (const key of Object.keys(CHOICES)) if (!isChoice(key, state[key])) state[key] = 'auto';
   const listeners = new Map();
   const emit = (name, ...args) => listeners.get(name)?.forEach((cb) => cb(...args));
 
@@ -81,7 +95,7 @@ export function createUI({ root, butterflies = [], settings = {} }) {
   <section class="screen column menu" data-screen="menu" aria-label="Menu principal">
     <header class="stage" style="--i:0">
       <h1 class="wordmark">Sylvaile</h1>
-      <p class="lede">Huit fleurs dorment dans la vieille forêt. Pose-toi sur elles pour ramener la lumière.</p>
+      <p class="lede">Les fleurs dorment dans la vieille forêt. Pose-toi sur elles pour ramener la lumière.</p>
     </header>
     <nav class="items stage" style="--i:1">
       ${item('play', 'S’envoler', 'primary')}
@@ -125,12 +139,7 @@ export function createUI({ root, butterflies = [], settings = {} }) {
         <button type="button" class="switch" role="switch" data-nav data-action="invert" aria-labelledby="ui-invert"><i></i></button>
         <output data-out="invertY"></output>
       </div>
-      <div class="field">
-        <span class="field-name" id="ui-quality">Qualité d’image</span>
-        <div class="choices" role="radiogroup" aria-labelledby="ui-quality">
-          ${QUALITY.map(([v, l]) => `<button type="button" role="radio" data-nav data-action="quality" data-value="${v}"><span>${l}</span>${STROKE}</button>`).join('')}
-        </div>
-      </div>
+      ${Object.keys(CHOICES).map(choiceRow).join('')}
     </div>
     <nav class="items stage" style="--i:2">${item('back', 'Retour')}</nav>
   </section>
@@ -164,7 +173,10 @@ export function createUI({ root, butterflies = [], settings = {} }) {
     <div class="compass" aria-hidden="true">
       <svg viewBox="-12 -12 24 24"><path d="M0 -10L8 5Q4 2.5 0 2.5T-8 5Z"/></svg>
       <span></span>
+      <em></em>
     </div>
+    <p class="nudge" role="status"><kbd></kbd><span></span></p>
+    <div class="sky" role="status" aria-label="Météo"><p></p><p></p></div>
     <p class="prompt" aria-live="polite"><kbd></kbd><span></span></p>
     <div class="toast" role="status"><p class="toast-title"></p><p class="toast-sub"></p></div>
   </section>
@@ -176,6 +188,8 @@ export function createUI({ root, butterflies = [], settings = {} }) {
   const $$ = (s) => [...el.querySelectorAll(s)];
   const screens = Object.fromEntries($$('.screen').map((s) => [s.dataset.screen, s]));
   for (const s of Object.values(screens)) { s.inert = true; s.setAttribute('aria-hidden', 'true'); }
+  const map = createMap(el);
+  el.insertBefore(el.querySelector('.map'), el.querySelector('.fade'));
 
   /* ---------- screens ---------- */
   function show(name) {
@@ -184,6 +198,7 @@ export function createUI({ root, butterflies = [], settings = {} }) {
     if (active && el.contains(active)) { lastFocus[current] = active; active.blur(); }
     current = name;
     el.dataset.current = name;
+    if (name !== 'hud') showMap(false);
     for (const [key, s] of Object.entries(screens)) {
       const on = key === name;
       s.classList.toggle('is-active', on);
@@ -193,8 +208,14 @@ export function createUI({ root, butterflies = [], settings = {} }) {
     if (name !== 'hud' && name !== 'loading' && name !== 'none') focusDefault();
   }
 
+  function showMap(on) {
+    const next = !!on && (current === 'hud' || current === 'none');
+    map.show(next);
+    el.classList.toggle('map-open', next);
+  }
+
   const navItems = () => [...(screens[current]?.querySelectorAll('[data-nav]') ?? [])]
-    .filter((n) => n.getAttribute('role') !== 'radio' || n.dataset.value === state.quality);
+    .filter((n) => n.getAttribute('role') !== 'radio' || n.dataset.value === state[n.dataset.group]);
 
   let silentFocus = false;
   function focus(node, silent = true) {
@@ -249,16 +270,20 @@ export function createUI({ root, butterflies = [], settings = {} }) {
     $('.switch').setAttribute('aria-checked', String(!!state.invertY));
     $('[data-out="invertY"]').textContent = state.invertY ? 'Oui' : 'Non';
     for (const b of $$('[data-value]')) {
-      const on = b.dataset.value === state.quality;
+      const on = b.dataset.value === state[b.dataset.group];
       b.setAttribute('aria-checked', String(on));
       b.tabIndex = on ? 0 : -1;
     }
   }
-  function setSetting(key, value) {
-    if (state[key] === value) return;
+  // `quiet` is for changes coming from the game (M key): update the control, do not emit.
+  function setSetting(key, value, quiet = false) {
+    if (state[key] === value || (CHOICES[key] && !isChoice(key, value))) return;
+    // Keep the keyboard highlight on the chosen item when its group changes under it.
+    const follow = document.activeElement?.dataset?.group === key && el.contains(document.activeElement);
     state[key] = value;
     renderSettings();
-    emit('setting', key, value);
+    if (follow) focus($(`[data-group="${key}"][data-value="${value}"]`));
+    if (!quiet) emit('setting', key, value);
   }
 
   /* ---------- actions ---------- */
@@ -272,7 +297,7 @@ export function createUI({ root, butterflies = [], settings = {} }) {
     prev() { choose(-1); },
     next() { choose(1); },
     invert() { setSetting('invertY', !state.invertY); },
-    quality(node) { setSetting('quality', node.dataset.value); },
+    choose(node) { setSetting(node.dataset.group, node.dataset.value); },
   };
 
   el.addEventListener('click', (e) => {
@@ -307,6 +332,7 @@ export function createUI({ root, butterflies = [], settings = {} }) {
   function onKey(e) {
     if (current === 'none' || current === 'loading' || e.altKey || e.metaKey) return;
     if (current === 'hud') {
+      if (e.key === 'Tab') e.preventDefault(); // the engine opens the map; focus must not wander
       if (e.key === 'Escape' && !e.repeat) {
         e.preventDefault(); e.stopPropagation();
         show('pause'); emit('pause');
@@ -322,9 +348,10 @@ export function createUI({ root, butterflies = [], settings = {} }) {
       const step = k === 'ArrowLeft' ? -1 : 1;
       if (active?.type === 'range') used = false; // native slider behaviour
       else if (active?.getAttribute('role') === 'radio') {
-        const i = QUALITY.findIndex(([v]) => v === state.quality);
-        const v = QUALITY[Math.max(0, Math.min(QUALITY.length - 1, i + step))][0];
-        setSetting('quality', v); focus($(`[data-value="${v}"]`), false);
+        const key = active.dataset.group, list = CHOICES[key];
+        const i = list.findIndex(([v]) => v === state[key]);
+        const v = list[Math.max(0, Math.min(list.length - 1, i + step))][0];
+        setSetting(key, v); focus($(`[data-group="${key}"][data-value="${v}"]`), false);
       } else if (active?.getAttribute('role') === 'switch') { setSetting('invertY', step > 0); emit('uisound', 'click'); }
       else if (current === 'menu') { emit('uisound', 'click'); choose(step); }
     } else if (k === 'Escape') {
@@ -347,18 +374,47 @@ export function createUI({ root, butterflies = [], settings = {} }) {
 
   /* ---------- HUD ---------- */
   let bloomCount = -1;
-  let bloomTotal = -1;
-  function setProgress(n, total) {
+  let flowerKinds = [];        // species of each counter icon
+  function setProgress(n, total, species = []) {
     const box = $('.blooms');
-    if (total !== bloomTotal) {
-      box.innerHTML = Array.from({ length: total }, () => flowerSVG()).join('');
-      bloomTotal = total; bloomCount = -1;
+    const count = Math.max(0, total | 0);
+    const kinds = Array.from({ length: count }, (_, i) => speciesId(species?.[i] ?? 'coneflower'));
+    const changed = kinds.join() !== flowerKinds.join();
+    if (!changed && n === bloomCount) return;
+    if (changed) {
+      // Keep the icons that stay the same, so that opening remains animated.
+      while (box.children.length > count) box.lastElementChild.remove();
+      kinds.forEach((kind, i) => {
+        const old = box.children[i];
+        if (old?.dataset.species === kind) return;
+        const holder = document.createElement('div');
+        holder.innerHTML = flowerSVG('', kind);
+        if (old) old.replaceWith(holder.firstElementChild); else box.appendChild(holder.firstElementChild);
+      });
+      flowerKinds = kinds;
+      box.classList.toggle('many', count > 8);
+      box.style.setProperty('--cols', Math.ceil(count / 2));
       box.getBoundingClientRect(); // so that the first opening is animated too
     }
-    if (n === bloomCount) return;
     [...box.children].forEach((f, i) => f.classList.toggle('open', i < n));
-    box.setAttribute('aria-label', `${n} fleurs réveillées sur ${total}`);
+    box.setAttribute('aria-label', `${n} fleur${n > 1 ? 's' : ''} réveillée${n > 1 ? 's' : ''} sur ${count}`);
     bloomCount = n;
+  }
+
+  let hintText = '';
+  function setHint(text) {
+    const next = text || '';
+    if (next === hintText) return;
+    hintText = next;
+    const p = $('.nudge');
+    if (!next) { p.classList.remove('is-on'); return; }
+    // "F : suivre le parfum" shows its key as a key cap.
+    const m = /^(\S{1,6})\s:\s(.+)$/.exec(next);
+    const kbd = p.querySelector('kbd');
+    kbd.hidden = !m;
+    kbd.textContent = m ? m[1] : '';
+    p.querySelector('span').textContent = m ? m[2] : next;
+    p.classList.add('is-on');
   }
 
   let promptKey = '';
@@ -402,34 +458,60 @@ export function createUI({ root, butterflies = [], settings = {} }) {
   }
 
   const compass = $('.compass');
-  function setCompass(angleRad, distance) {
+  function setCompass(angleRad, distance, label = '') {
     if (angleRad == null || !Number.isFinite(angleRad)) { compass.classList.remove('is-on'); return; }
     // 0 = straight ahead (top of screen), positive = to the right. The marker rides an inner ellipse.
     const sin = Math.sin(angleRad), cos = Math.cos(angleRad);
     const x = 50 + sin * 43;
-    const y = 50 - cos * (cos > 0 ? 43 : 30);
+    const y = 50 - cos * (cos > 0 ? 43 : 21);
     compass.style.left = `${x.toFixed(2)}%`;
     compass.style.top = `${y.toFixed(2)}%`;
     compass.querySelector('svg').style.transform = `rotate(${angleRad}rad)`;
     compass.querySelector('span').textContent = Number.isFinite(distance) ? `${Math.round(distance)} m` : '';
+    const name = compass.querySelector('em');
+    if (name.textContent !== (label || '')) name.textContent = label || '';
     compass.classList.add('is-on');
   }
 
+  // Two stacked layers: the new weather fades in while the old one fades out.
+  const weatherBox = $('.sky');
+  const layers = [...weatherBox.children];
+  let weatherId = null;
+  let layer = 0;
+  function setWeather(id) {
+    const next = Object.hasOwn(WEATHER_ICONS, id) ? id : null;
+    if (next === weatherId) return;
+    weatherId = next;
+    layers[layer].classList.remove('is-on');
+    layers[layer].setAttribute('aria-hidden', 'true');
+    if (!next) return;
+    layer = 1 - layer;
+    layers[layer].innerHTML = weatherHTML(WEATHER_ICONS[next]);
+    layers[layer].removeAttribute('aria-hidden');
+    void weatherBox.offsetWidth;
+    layers[layer].classList.add('is-on');
+  }
+
   /* ---------- end, loading, fade ---------- */
-  function showEnd({ timeSec = 0, landings = 0, blooms = 0 } = {}) {
-    const total = Math.round(timeSec);
-    const min = Math.floor(total / 60), sec = total % 60;
+  function showEnd({ timeSec = 0, landings = 0, blooms = 0, total } = {}) {
+    const secs = Math.round(timeSec);
+    const min = Math.floor(secs / 60), sec = secs % 60;
     const time = min ? `${min} min ${String(sec).padStart(2, '0')} s` : `${sec} s`;
     const plural = (n, one, many) => `${n} ${n > 1 ? many : one}`;
+    const all = Math.max(blooms, total ?? blooms);
     const garland = $('.garland');
-    garland.innerHTML = Array.from({ length: blooms }, () => flowerSVG()).join('');
+    garland.innerHTML = Array.from({ length: all }, (_, i) => flowerSVG('', flowerKinds[i])).join('');
+    garland.style.setProperty('--cols', all > 8 ? Math.ceil(all / 2) : Math.max(1, all));
     $('.summary').innerHTML =
-      `Tu as réveillé <strong>${plural(blooms, 'fleur', 'fleurs')}</strong> en <strong>${esc(time)}</strong>, ` +
+      `Tu as réveillé <strong>${plural(blooms, 'fleur', 'fleurs')}${all > blooms ? ` sur ${all}` : ''}</strong> en <strong>${esc(time)}</strong>, ` +
       `après <strong>${plural(landings, 'halte', 'haltes')}</strong> dans la forêt.`;
     resetToast();
     show('end');
     garland.getBoundingClientRect();
-    [...garland.children].forEach((f, i) => { f.style.setProperty('--delay', `${0.5 + i * 0.14}s`); f.classList.add('open'); });
+    [...garland.children].slice(0, blooms).forEach((f, i) => {
+      f.querySelectorAll('.petal, .cone, .bud, .seeds').forEach((part) => { part.style.transitionDelay = `${0.5 + i * 0.12}s`; });
+      f.classList.add('open');
+    });
   }
 
   const loadingPetals = $$('.loading-flower .petal');
@@ -439,7 +521,7 @@ export function createUI({ root, butterflies = [], settings = {} }) {
     $('.loading-line i').style.transform = `scaleX(${v})`;
     $('.loading-line').setAttribute('aria-valuenow', Math.round(v * 100));
     loadingPetals.forEach((petal, i) => {
-      const [c, o] = PETALS[i];
+      const [c, o] = SPECIES.coneflower.petals[i];
       petal.style.transform = `rotate(${c + (o - c) * v}deg) scale(${0.35 + 0.65 * v})`;
     });
     const open = Math.max(0, Math.min(1, (v - 0.15) / 0.5));
@@ -482,10 +564,18 @@ export function createUI({ root, butterflies = [], settings = {} }) {
     toast,
     setFlight,
     setCompass,
+    setHint,
+    setMapData(data) { map.setData(data); },
+    showMap,
+    updateMap(state) { map.update(state); },
+    get mapOpen() { return map.open; },
+    setQualityInfo(text) { $('.quality-info').textContent = text ?? ''; },
+    setWeather,
+    setSetting(key, value) { setSetting(key, value, true); },
     fade,
     get current() { return current; },
     get selected() { return butterflies[selected]?.id; },
     get settings() { return { ...state }; },
-    dispose() { window.removeEventListener('keydown', onKey, true); resetToast(); clearTimeout(fadeTimer); el.remove(); },
+    dispose() { window.removeEventListener('keydown', onKey, true); resetToast(); clearTimeout(fadeTimer); map.dispose(); el.remove(); },
   };
 }

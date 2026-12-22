@@ -1,5 +1,7 @@
 // Procedural audio of Sylvaile: WebAudio only, no files.
 // timeOfDay01: 0 = night, 0.5 = noon, 1 = night. flap01: wing effort (0 still .. 1 hard).
+// Weather (update fields, 0 when absent): rain01, wind01, storm01, snow01, shelter01 (1 = under the canopy).
+// Cabin (same rule): fire01 (crackling fireplace), indoor01 (1 = inside: rain, wind and birds are muffled).
 
 const clamp01 = (v) => Math.max(0, Math.min(1, Number.isFinite(v) ? v : 0));
 const rand = (a, b) => a + Math.random() * (b - a);
@@ -16,6 +18,11 @@ const CHORDS = [
   [50, 57, 61, 66], // Dmaj7
 ];
 const SCALE = [62, 64, 66, 69, 71, 74, 76, 78, 81, 83]; // D major pentatonic over two octaves
+const WEATHER_KEYS = ['rain01', 'wind01', 'storm01', 'snow01', 'shelter01', 'fire01', 'indoor01'];
+const TICK_VOICES = 8;   // drops pattering on leaves
+const DRIP_VOICES = 4;   // fat drops falling from the branches
+const MAX_THUNDERS = 3;
+const CRACKLE_VOICES = 5;  // sparks of the fireplace
 
 export function createAudio({ context = null } = {}) {
   let ctx = null;
@@ -24,11 +31,13 @@ export function createAudio({ context = null } = {}) {
   let suspendTimer = 0;
   let scene = 'menu';
   const volumes = { master: 0.8, music: 0.7, sfx: 0.8 };
-  const world = { speed01: 0, flap01: 0, landed: true, water01: 0, blooms01: 0, timeOfDay01: 0.5 };
-  const next = { chord: 0, pluck: 0, bird: 0, cricket: 0, gust: 0, bubble: 0, bell: 0 };
+  const world = { speed01: 0, flap01: 0, landed: true, water01: 0, blooms01: 0, timeOfDay01: 0.5, rain01: 0, wind01: 0, storm01: 0, snow01: 0, shelter01: 0, fire01: 0, indoor01: 0 };
+  const next = { chord: 0, pluck: 0, bird: 0, cricket: 0, gust: 0, bubble: 0, bell: 0, drop: 0, drip: 0, squall: 0, spark: 0, flame: 0 };
   let chordIndex = 0;
   let melodyPos = 4;
   let lastUpdate = -1;
+  let birdMood = 1;       // 0 = birds silent; falls at once with rain, comes back slowly
+  let thunders = 0;
 
   /* ---------- helpers ---------- */
   const gain = (v = 0, dest) => { const g = ctx.createGain(); g.gain.value = v; if (dest) g.connect(dest); return g; };
@@ -59,14 +68,17 @@ export function createAudio({ context = null } = {}) {
     return o;
   }
 
-  function noiseBuffer(seconds, pink) {
+  // kind: 'white', 'pink' or 'brown'
+  function noiseBuffer(seconds, kind) {
     const len = Math.floor(seconds * ctx.sampleRate);
     const fadeLen = Math.floor(0.2 * ctx.sampleRate);
     const raw = new Float32Array(len + fadeLen);
     let b0 = 0, b1 = 0, b2 = 0;
     for (let i = 0; i < raw.length; i++) {
       const w = Math.random() * 2 - 1;
-      if (pink) {
+      if (kind === 'brown') {
+        b0 = (b0 + 0.02 * w) / 1.02; raw[i] = b0 * 3;
+      } else if (kind === 'pink') {
         b0 = 0.99765 * b0 + w * 0.099046; b1 = 0.963 * b1 + w * 0.2965164; b2 = 0.57 * b2 + w * 1.0526913;
         raw[i] = (b0 + b1 + b2 + w * 0.1848) * 0.16;
       } else raw[i] = w * 0.5;
@@ -124,14 +136,23 @@ export function createAudio({ context = null } = {}) {
     g.sfxReverb.connect(g.sfxWet);
     g.sfxSend = gain(1, g.sfxReverb);
 
-    g.scene = gain(1, g.music);       // music level per scene
-    g.scene.connect(g.musicSend);
-    g.ambience = gain(scene === 'menu' ? 0.6 : 1, g.sfx);
-    g.ambience.connect(g.sfxSend);
+    g.duck = gain(1, g.music);        // storm mutes the music a little
+    g.duck.connect(g.musicSend);
+    g.scene = gain(1, g.duck);        // music level per scene
+    // cabin walls: everything outdoors goes through these two (dry, and on its way to the reverb)
+    g.doorGain = gain(1, g.sfx);
+    g.door = filter('lowpass', 19000, 0.3, g.doorGain);
+    g.doorWetGain = gain(1, g.sfxSend);
+    g.doorWet = filter('lowpass', 19000, 0.3, g.doorWetGain);
+    g.hush = filter('lowpass', 19000, 0.3, g.door); // snow muffles the forest
+    g.hush.connect(g.doorWet);
+    g.ambience = gain(scene === 'menu' ? 0.6 : 1, g.hush);
+    g.weather = gain(scene === 'menu' ? 0.6 : 1, g.door);
 
-    const pink = noiseBuffer(7, true);
-    const white = noiseBuffer(3, false);
+    const pink = noiseBuffer(7, 'pink');
+    const white = noiseBuffer(3, 'white');
     g.white = white;
+    g.brown = noiseBuffer(5, 'brown');
 
     // wind: a low body and a leafy upper layer
     g.windGain = gain(0.11, g.ambience);
@@ -158,6 +179,62 @@ export function createAudio({ context = null } = {}) {
     g.air = gain(0, g.sfx);
     g.airFilter = filter('bandpass', 500, 0.7, g.air);
     noiseLoop(pink, g.airFilter);
+
+    // rain bed: a fine hiss and a soft body, both swelling slightly
+    g.rainSwell = gain(1, g.weather);
+    g.rainHiss = gain(0, g.rainSwell);
+    g.rainTone = filter('lowpass', 7000, 0.4, g.rainHiss);
+    noiseLoop(white, filter('highpass', 1300, 0.4, g.rainTone));
+    g.rainBody = gain(0, g.rainSwell);
+    noiseLoop(pink, filter('bandpass', 750, 0.5, g.rainBody));
+
+    // drops: fixed pools of voices that stay silent between drops, so nothing is ever allocated
+    g.ticks = Array.from({ length: TICK_VOICES }, (_, i) => {
+      const p = panner((i / (TICK_VOICES - 1)) * 1.6 - 0.8, g.weather);
+      const env = gain(0, p);
+      const f = filter('bandpass', 3000, 2.2, env);
+      noiseLoop(white, f);
+      return { f, env, free: 0 };
+    });
+    g.drips = Array.from({ length: DRIP_VOICES }, (_, i) => {
+      const p = panner([-0.6, 0.35, -0.2, 0.7][i % 4], g.weather);
+      p.connect(g.doorWet);
+      const env = gain(0, p);
+      const o = ctx.createOscillator(); o.connect(env); o.start();
+      return { o, env, free: 0 };
+    });
+
+    // weather wind: amount (wind01) times a gust shape moved by the scheduler
+    g.gustAmount = gain(0, g.weather);
+    g.gust = gain(0.5, g.gustAmount);
+    g.gustFilter = filter('bandpass', 420, 0.8, g.gust);
+    noiseLoop(pink, g.gustFilter);
+    g.howl = filter('bandpass', 700, 7, gain(0.16, g.gust));
+    noiseLoop(pink, g.howl);
+
+    // snow: faint airy shimmer
+    g.snowAir = gain(0, g.weather);
+    g.shimmer = gain(0.6, g.snowAir);
+    g.shimmerFilter = filter('bandpass', 5600, 3, g.shimmer);
+    noiseLoop(white, g.shimmerFilter);
+    g.shimmer.connect(g.doorWet);
+
+    g.thunder = filter('highpass', 30, 0.5, g.door);
+    g.thunder.connect(g.doorWet);
+
+    // fireplace: a soft flickering roar and a fixed pool of sparks
+    g.fire = gain(0, g.sfx);
+    g.fire.connect(g.sfxSend);
+    g.flame = gain(0.7, g.fire);
+    g.flameFilter = filter('lowpass', 320, 0.6, gain(0.16, g.flame));
+    noiseLoop(g.brown, g.flameFilter);
+    noiseLoop(pink, filter('bandpass', 900, 0.6, gain(0.05, g.flame)));
+    g.sparks = Array.from({ length: CRACKLE_VOICES }, (_, i) => {
+      const env = gain(0, panner((i / (CRACKLE_VOICES - 1)) * 0.7 - 0.35, g.fire));
+      const f = filter('bandpass', 2000, 1.4, env);
+      noiseLoop(white, f);
+      return { f, env, free: 0 };
+    });
     return g;
   }
 
@@ -260,6 +337,134 @@ export function createAudio({ context = null } = {}) {
     release(o, env, p);
   }
 
+  /* ---------- weather ---------- */
+  function tick(t, level) {
+    const v = n.ticks.find((x) => x.free <= t);
+    if (!v) return;
+    const dur = rand(0.014, 0.045);
+    const sheltered = world.shelter01;
+    v.f.frequency.setValueAtTime(rand(1800, 5200) * (1 - 0.35 * sheltered), t);
+    v.env.gain.setValueAtTime(0, t);
+    v.env.gain.linearRampToValueAtTime(level, t + 0.002);
+    v.env.gain.linearRampToValueAtTime(level * 0.22, t + dur * 0.35);
+    v.env.gain.linearRampToValueAtTime(0, t + dur);
+    v.free = t + dur + 0.004;
+  }
+  function drip(t, level) {
+    const v = n.drips.find((x) => x.free <= t);
+    if (!v) return;
+    const f = rand(480, 1250);
+    v.o.frequency.setValueAtTime(f, t);
+    v.o.frequency.exponentialRampToValueAtTime(f * rand(1.5, 2.1), t + 0.055);
+    v.env.gain.setValueAtTime(0, t);
+    v.env.gain.linearRampToValueAtTime(level, t + 0.005);
+    v.env.gain.linearRampToValueAtTime(level * 0.25, t + 0.035);
+    v.env.gain.linearRampToValueAtTime(0, t + 0.09);
+    v.free = t + 0.1;
+  }
+  const spread = (mean) => Math.min(mean * 3, -Math.log(1 - Math.random()) * mean); // irregular intervals
+
+  function scheduleWeather(end) {
+    const { rain01: rain, shelter01: shelter, wind01: wind, snow01: snow } = world;
+    if (rain < 0.02) next.drop = next.drip = end;
+    while (next.drop < end) {
+      tick(next.drop, rand(0.015, 0.075) * (0.45 + 0.55 * rain) * (1 - 0.3 * shelter));
+      next.drop += spread(1 / ((5 + 34 * rain) * (1 - 0.45 * shelter)));
+    }
+    while (next.drip < end) {
+      drip(next.drip, rand(0.006, 0.022) * (1 + 1.1 * shelter));
+      next.drip += 0.04 + spread(1 / (rain * (0.8 + 5 * shelter) + 0.15));
+    }
+    while (next.squall < end) {
+      const t = next.squall;
+      const s = Math.random();
+      n.gust.gain.setTargetAtTime(0.3 + 0.7 * s, t, 0.7);
+      n.gustFilter.frequency.setTargetAtTime(260 + 500 * s * (0.4 + wind), t, 0.9);
+      n.howl.frequency.setTargetAtTime(520 + 380 * s, t, 1.1);
+      n.rainSwell.gain.setTargetAtTime(rand(0.82, 1.12), t, 0.8);
+      if (snow > 0.02) {
+        n.shimmer.gain.setTargetAtTime(rand(0.15, 1), t, 0.9);
+        n.shimmerFilter.frequency.setTargetAtTime(rand(4600, 6800), t, 1.2);
+      }
+      next.squall += rand(1.1, 3.2);
+    }
+  }
+
+  function spark(t, level, freq, dur) {
+    const v = n.sparks.find((x) => x.free <= t);
+    if (!v) return;
+    v.f.frequency.setValueAtTime(freq, t);
+    v.env.gain.setValueAtTime(0, t);
+    v.env.gain.linearRampToValueAtTime(level, t + 0.0015);
+    v.env.gain.linearRampToValueAtTime(level * 0.18, t + dur * 0.3);
+    v.env.gain.linearRampToValueAtTime(0, t + dur);
+    v.free = t + dur + 0.004;
+  }
+  function scheduleFire(end) {
+    if (world.fire01 < 0.01) { next.spark = next.flame = end; return; }
+    while (next.spark < end) {
+      const pop = Math.random() < 0.1;
+      if (pop) spark(next.spark, rand(0.14, 0.26), rand(600, 1300), rand(0.04, 0.08));
+      else spark(next.spark, rand(0.03, 0.13), rand(1500, 4800), rand(0.008, 0.025));
+      next.spark += Math.random() < 0.35 ? rand(0.02, 0.06) : rand(0.08, 0.4);
+    }
+    while (next.flame < end) {
+      n.flame.gain.setTargetAtTime(rand(0.45, 1), next.flame, 0.12);
+      n.flameFilter.frequency.setTargetAtTime(rand(240, 460), next.flame, 0.15);
+      next.flame += rand(0.15, 0.5);
+    }
+  }
+
+  // Rolling thunder. distance01: 0 = overhead (sharp crack), 1 = far away (low roll).
+  function thunder(t, distance01 = 0.5) {
+    if (thunders >= MAX_THUNDERS) return;
+    thunders++;
+    const d = clamp01(distance01);
+    const near = 1 - d;
+    const level = 0.34 + 0.42 * near;
+
+    const env = gain(0, n.thunder);
+    const lp = filter('lowpass', 200, 0.5, env);
+    const s = ctx.createBufferSource(); s.buffer = n.brown; s.loop = true; s.connect(lp);
+    lp.frequency.setValueAtTime(240 + 900 * near * near, t);
+    env.gain.setValueAtTime(0, t);
+    let at = t + 0.04 + 0.6 * d;
+    env.gain.linearRampToValueAtTime(level, at);
+    const rolls = 4 + ((Math.random() * 3) | 0);
+    for (let i = 0; i < rolls; i++) { // several rumbles, each weaker and darker
+      const k = 1 - i / (rolls + 0.6);
+      at += rand(0.18, 0.42);
+      env.gain.linearRampToValueAtTime(level * k * rand(0.3, 0.5), at);
+      at += rand(0.14, 0.38);
+      env.gain.linearRampToValueAtTime(level * k * rand(0.65, 1), at);
+      lp.frequency.setTargetAtTime((110 + 320 * near) * (0.6 + 0.6 * k) * rand(0.8, 1.2), at - 0.15, 0.2);
+    }
+    const tail = 1.6 + 1.4 * d;
+    env.gain.linearRampToValueAtTime(0, at + tail);
+    s.start(t, Math.random() * 4); s.stop(at + tail + 0.05);
+    s.onended = () => { thunders--; s.disconnect(); lp.disconnect(); env.disconnect(); };
+
+    if (near > 0.35) { // the crack: a few quick tearing bursts, kept below the harsh range
+      const k = (near - 0.35) / 0.65;
+      const crack = gain(0, n.thunder);
+      const top = filter('lowpass', 4200, 0.5, crack);
+      const band = filter('bandpass', 1500, 0.6, top);
+      const c = ctx.createBufferSource(); c.buffer = n.white; c.loop = true; c.connect(band);
+      crack.gain.setValueAtTime(0, t);
+      let x = t;
+      for (const a of [0.55, 1, 0.6, 0.35]) {
+        crack.gain.linearRampToValueAtTime(0.5 * k * a, x + 0.008);
+        x += rand(0.04, 0.09);
+        crack.gain.linearRampToValueAtTime(0.09 * k * a, x);
+      }
+      crack.gain.linearRampToValueAtTime(0, x + 0.45);
+      band.frequency.setValueAtTime(2100, t);
+      band.frequency.exponentialRampToValueAtTime(500, x + 0.4);
+      c.start(t, Math.random()); c.stop(x + 0.5);
+      release(c, band, top, crack);
+    }
+  }
+
   /* ---------- scheduler ---------- */
   function schedule(now, horizon) {
     const end = now + horizon;
@@ -291,12 +496,15 @@ export function createAudio({ context = null } = {}) {
       if (b > 0.65) kalimba(pick(SCALE) + 12, next.bell, 0.022 * b);
       next.bell += rand(1.8, 4.5);
     }
+    scheduleWeather(end);
+    scheduleFire(end);
     while (next.bird < end) {
-      if (Math.random() > night * 0.75) bird(next.bird);
+      if (Math.random() > night * 0.75 && Math.random() < birdMood) bird(next.bird);
       next.bird += rand(1.2, 6.5) * (1.3 - 0.55 * b);
     }
     while (next.cricket < end) {
-      cricket(next.cricket, 0.0025 + 0.008 * night);
+      const dry = clamp01(1 - 2.2 * world.rain01) * (1 - world.storm01) * (1 - world.snow01);
+      if (dry > 0.02) cricket(next.cricket, (0.0025 + 0.008 * night) * dry);
       next.cricket += Math.random() < 0.8 ? rand(0.28, 0.55) : rand(1.5, 4);
     }
     while (next.gust < end) {
@@ -374,7 +582,39 @@ export function createAudio({ context = null } = {}) {
       });
       [81, 86, 90, 93, 98].forEach((m, i) => kalimba(m, t + 2.7 + i * 0.2, 0.05, rand(-0.6, 0.6), n.sfx));
     },
+    thunder(t, o) { thunder(t, o?.distance01); },
     boost(t) { swish(t, { from: 220, to: 1700, dur: 0.7, level: 0.16 }); },
+    // following a scent: a soft rising tone that shimmers (detuned pairs beating against each other)
+    scent(t) {
+      [[74, 81, 0, 0.034], [78, 86, 0.14, 0.026], [81, 90, 0.3, 0.018]].forEach(([from, to, delay, level]) => {
+        const at = t + delay;
+        for (const cents of [-9, 9]) {
+          const env = gain(0, n.sfx);
+          env.connect(n.sfxSend);
+          const stop = envelope(env.gain, at, level, 0.45, 0.25, 0.8);
+          const o = osc('sine', hz(from), at, stop, env);
+          o.detune.value = cents;
+          o.frequency.exponentialRampToValueAtTime(hz(to), at + 1.1);
+          release(o, env);
+        }
+      });
+      [93, 98, 102].forEach((m, i) => kalimba(m, t + 0.55 + i * 0.13, 0.014, rand(-0.6, 0.6), n.sfx));
+      swish(t, { from: 1600, to: 5200, dur: 1.2, level: 0.02 });
+    },
+    // unfolding a page: two dry rustles
+    map(t) {
+      swish(t, { from: 1700, to: 3800, dur: 0.16, level: 0.14, q: 0.6 });
+      swish(t + 0.11, { from: 4200, to: 1500, dur: 0.24, level: 0.11, q: 0.7 });
+      for (let i = 0; i < 7; i++) swish(t + 0.02 + i * 0.034 + rand(0, 0.012), { from: rand(2500, 5500), to: rand(1500, 3000), dur: 0.022, level: rand(0.04, 0.11), q: 1.2 });
+    },
+    // something found: two warm notes, a fifth apart
+    discover(t) {
+      [[69, 0], [76, 0.19]].forEach(([m, delay]) => {
+        harp(m, t + delay, 0.11, delay ? 0.2 : -0.2, n.sfx);
+        kalimba(m + 12, t + delay, 0.035, 0, n.sfx);
+        padShot(m - 12, t + delay, 0.035);
+      });
+    },
   };
   function padShot(midi, t, level) {
     const env = gain(0, n.sfx);
@@ -406,12 +646,17 @@ export function createAudio({ context = null } = {}) {
       scene = name === 'menu' ? 'menu' : 'game';
       if (!n) return;
       glide(n.ambience.gain, scene === 'menu' ? 0.6 : 1, 1);
+      glide(n.weather.gain, scene === 'menu' ? 0.6 : 1, 1);
       glide(n.scene.gain, scene === 'menu' ? 1 : 0.82, 1);
+      if (scene === 'menu') { glide(n.fire.gain, 0, 0.3); glide(n.door.frequency, 19000, 0.3); glide(n.doorWet.frequency, 19000, 0.3); glide(n.doorGain.gain, 1, 0.3); glide(n.doorWetGain.gain, 1, 0.3); }
       if (scene === 'menu') for (const g of [n.flutter, n.air, n.water]) glide(g.gain, 0, 0.2);
     },
     update(dt, s = {}) {
       for (const k of ['speed01', 'flap01', 'water01', 'blooms01', 'timeOfDay01']) if (s[k] != null) world[k] = clamp01(s[k]);
       if (s.landed != null) world.landed = !!s.landed;
+      for (const k of WEATHER_KEYS) world[k] = clamp01(s[k]);
+      const calm = (1 - clamp01(world.rain01 * 2)) * (1 - world.storm01) * (1 - 0.75 * world.snow01);
+      birdMood = calm < birdMood ? calm : Math.min(calm, birdMood + (Number.isFinite(dt) && dt > 0 ? dt : 0) / 14);
       if (!n || ctx.state === 'closed') return;
       const t = ctx.currentTime;
       if (lastUpdate >= 0 && t - lastUpdate < 0.03 && t >= lastUpdate) return; // limit automation events
@@ -424,10 +669,22 @@ export function createAudio({ context = null } = {}) {
       glide(n.air.gain, speed * speed * 0.2, 0.15);
       glide(n.airFilter.frequency, 350 + 1100 * speed, 0.15);
       glide(n.water.gain, (inGame ? world.water01 : 0) ** 1.4 * 0.22, 0.25);
+      const { rain01: rain, wind01: wind, storm01: storm, snow01: snow, shelter01: shelter } = world;
+      glide(n.rainHiss.gain, rain ** 1.3 * 0.11 * (1 - 0.65 * shelter), 0.6);
+      glide(n.rainBody.gain, rain * 0.22 * (1 - 0.3 * shelter), 0.6);
+      glide(n.rainTone.frequency, 7500 - 4800 * shelter, 0.5);
+      glide(n.gustAmount.gain, wind ** 1.3 * 0.42 * (1 - 0.35 * shelter), 0.8);
+      glide(n.snowAir.gain, snow * 0.016, 1.2);
+      glide(n.hush.frequency, 19000 * Math.pow(1500 / 19000, snow), 1);
+      glide(n.duck.gain, 1 - 0.34 * storm, 1.2);
+      const indoor = inGame ? world.indoor01 : 0;
+      for (const f of [n.door, n.doorWet]) glide(f.frequency, 19000 * Math.pow(650 / 19000, indoor), 0.3);
+      for (const g of [n.doorGain, n.doorWetGain]) glide(g.gain, 1 - 0.5 * indoor, 0.3);
+      glide(n.fire.gain, inGame ? world.fire01 : 0, 0.35);
     },
-    play(name) {
+    play(name, options) {
       if (!n || (!context && ctx.state !== 'running')) return;
-      sounds[name]?.(ctx.currentTime + 0.01);
+      sounds[name]?.(ctx.currentTime + 0.01, options);
     },
     /** Test hook: pre-schedule `seconds` of generative content (offline rendering). */
     scheduleAhead(seconds) { if (n) schedule(ctx.currentTime, seconds); },
@@ -437,7 +694,8 @@ export function createAudio({ context = null } = {}) {
       clearTimeout(suspendTimer);
       document.removeEventListener('visibilitychange', onVisibility);
       if (ctx && !context) ctx.close();
-      ctx = null; n = null;
+      ctx = null; n = null; thunders = 0;
+      for (const k of Object.keys(next)) next[k] = 0;
     },
   };
 }
