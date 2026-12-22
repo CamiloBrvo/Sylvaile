@@ -59,6 +59,7 @@ export class Flight {
       this.coyote = Math.max(0, (this.coyote || 0) - dt);
       const inside = this.indoor = W.inside(this.pos), boost = k.boost && (k.fwd || T && T.left < .3) && !inside, sp = inside ? 3.6 : boost ? 12.5 : 6.8, wish = V();
       if (k.fwd || T) wish.addScaledVector(d, sp);
+      if (k.fwd && !k.left && !k.right) { const a = W.doorAssist?.(this.pos, d); if (a) wish.add(a); }
       wish.addScaledVector(right, (k.right - k.left) * (T && T.left > .3 ? 0 : k.fwd || T ? 3 : 4)); wish.y += (k.up - k.down) * 4.4;
       if (!k.fwd && !k.back) wish.multiplyScalar(.9);
       // erratic butterfly drift, fades out at speed
