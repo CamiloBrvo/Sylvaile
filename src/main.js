@@ -55,7 +55,7 @@ function toMenu() { fly.turn = null; ui.setDanger?.(false); bf[species].root.vis
   fly.quat.setFromEuler(new THREE.Euler(0, W.menuYaw, 0)); tMenu = 0; resetFlowers();
 }
 const woken = [];
-function resetFlowers() { blooms = 0; woken.length = 0; anims = []; W.flowers.forEach((f, i) => { f.bloomed = false; f.set(0, .1); post.life[i].set(0, 0, 0, 0); }); post.mComp.uniforms.uAll.value = 0; stats = { t: 0, kinds: new Set(), ended: false }; ui.setProgress(0, NF(), W.flowers.map(f => f.species)); guide?.reset(); }
+function resetFlowers() { blooms = 0; woken.length = 0; anims = []; U.uWave.value.w = -1; W.flowers.forEach((f, i) => { f.bloomed = false; f.set(0, .1); post.life[i].set(0, 0, 0, 0); }); post.mComp.uniforms.uAll.value = 0; stats = { t: 0, kinds: new Set(), ended: false }; ui.setProgress(0, NF(), W.flowers.map(f => f.species)); guide?.reset(); }
 function newFlowers() { W.scatter(Q.has('seed') ? +Q.get('seed') : Math.floor(Math.random() * 1e9)); }
 function start() {
   newFlowers(); resetFlowers(); bakeShadows(); W.cave?.reset(); fauna.reset(); fauna.shy = species === 'peacock' ? .6 : 1; state = 'play'; audio.setScene('game'); fly.spawn(...W.layout.spawn); fly.snapCam = true; clearKeys();
