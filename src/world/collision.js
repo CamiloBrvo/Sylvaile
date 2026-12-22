@@ -8,7 +8,8 @@ const A = new THREE.Vector3(), B = new THREE.Vector3(), C = new THREE.Vector3(),
 export class Collision {
   constructor() { this.items = []; }
   static shape(geos) { const g = geos.length > 1 ? mergeGeometries(geos.map(lean)) : lean(geos[0]); g.computeBoundingSphere(); return { g, bvh: new MeshBVH(g, { maxLeafSize: 8 }) }; }
-  add(shape, m, kind) { const s = shape.g.boundingSphere.clone().applyMatrix4(m), sc = Math.cbrt(Math.abs(m.determinant())), q = new THREE.Quaternion(); m.decompose(A, q, B); this.items.push({ shape, m: m.clone(), inv: m.clone().invert(), q, qi: q.clone().invert(), sc, x: s.center.x, y: s.center.y, z: s.center.z, r: s.radius, kind }); }
+  add(shape, m, kind) { const s = shape.g.boundingSphere.clone().applyMatrix4(m), sc = Math.cbrt(Math.abs(m.determinant())), q = new THREE.Quaternion(); m.decompose(A, q, B); this.items.push({ shape, m: m.clone(), inv: m.clone().invert(), q, qi: q.clone().invert(), sc, x: s.center.x, y: s.center.y, z: s.center.z, r: s.radius, kind }); return this.items.at(-1); }
+  remove(list) { const s = new Set(list); this.items = this.items.filter(i => !s.has(i)); }
   raycast(o, d, far = Infinity) {
     let best = null, bd = far;
     for (const it of this.items) { const vx = it.x - o.x, vy = it.y - o.y, vz = it.z - o.z, t = vx * d.x + vy * d.y + vz * d.z, d2 = vx * vx + vy * vy + vz * vz - t * t; if (d2 > it.r * it.r || t < -it.r || t - it.r > bd) continue;

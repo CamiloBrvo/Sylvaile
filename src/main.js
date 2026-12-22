@@ -55,8 +55,9 @@ function toMenu() { fly.turn = null; bf[species].root.visible = true;
 }
 const woken = [];
 function resetFlowers() { blooms = 0; woken.length = 0; anims = []; W.flowers.forEach((f, i) => { f.bloomed = false; f.set(0, .1); post.life[i].set(0, 0, 0, 0); }); post.mComp.uniforms.uAll.value = 0; stats = { t: 0, kinds: new Set(), ended: false }; ui.setProgress(0, NF(), W.flowers.map(f => f.species)); guide?.reset(); }
+function newFlowers() { W.scatter(Q.has('seed') ? +Q.get('seed') : Math.floor(Math.random() * 1e9)); }
 function start() {
-  resetFlowers(); state = 'play'; audio.setScene('game'); fly.spawn(...W.layout.spawn); fly.snapCam = true; clearKeys();
+  newFlowers(); resetFlowers(); bakeShadows(); state = 'play'; audio.setScene('game'); fly.spawn(...W.layout.spawn); fly.snapCam = true; clearKeys();
   setTimeout(() => state === 'play' && ui.toast('La forêt endormie', `Pose-toi sur les ${NF()} grandes fleurs pour les réveiller`), 1200); setTimeout(() => state === 'play' && !scentUsed && hint('F : suivre le parfum   ·   Tab : carte', 9), 6500);
 }
 function bloom(f) {
@@ -141,7 +142,7 @@ function loop(now) {
 }
 
 async function init() {
-  W = await loadWorld(scene, renderer, p => ui.setLoading(p), QUAL[loadTier]);
+  W = await loadWorld(scene, renderer, p => ui.setLoading(p), QUAL[loadTier]); newFlowers();
   const sd = new THREE.Vector3(...W.layout.sun); U.uSunDir.value.copy(sd); sun.position.copy(sd).multiplyScalar(170); const sc = sun.shadow.camera; sc.left = sc.bottom = -108; sc.right = sc.top = 108; sc.near = 20; sc.far = 330; sun.castShadow = true; sun.shadow.mapSize.set(QUAL[loadTier].shadow, QUAL[loadTier].shadow); sun.shadow.bias = -.0006; sun.shadow.normalBias = .05; sun.shadow.radius = 1.6;
   post = new Post(renderer, scene, camera, sun, U); weather = new Weather(renderer, scene, post.overlay); post.weather = weather; weather.on.change = id => ui.setWeather?.(id); weather.on.thunder = far => audio.play('thunder', { distance01: far });
   guide = new Guide(W, post.overlay, weather.u, U); guide.on.seen = f => { if (state !== 'play') return; audio.play('discover'); hint(`${SPECIES_FR[f.species]} endormie en vue`.replace('Coquelicot endormie', 'Coquelicot endormi').replace('Tournesol endormie', 'Tournesol endormi').replace('Nénuphar endormie', 'Nénuphar endormi'), 3.5); };
@@ -154,7 +155,7 @@ async function init() {
   fly.on.land = s => { audio.play('land'); W.motes.burst(fly.pos, 14, .8, .8, [.8, .75, .5]); if (s.flower) bloom(s.flower); else if (s.kind > 0 && !stats.kinds.has(s.kind)) { stats.kinds.add(s.kind); ui.toast(KINDS[s.kind][1], 'Premier atterrissage'); } };
   fly.on.nospot = () => hint('Approche-toi d’une surface pour te poser', 2);
   fly.on.takeoff = p => { audio.play('takeoff'); W.motes.burst(p, 16, 1, .8, [.9, .85, .6]); };
-  makeOthers(); resize(); toMenu(); bakeShadows(); weather.bakeShelter([W.grass.mesh, W.skyMesh, ...Object.values(bf).map(b => b.root), ...others.map(b => b.root), W.marker, W.blob, ...W.fx]); if (settings.weather !== 'auto') weather.force(settings.weather); ui.setWeather?.(weather.id); renderer.compile(post.overlay, camera); step(.016); draw(); ui.setLoading(1);   // rain, snow and trail shaders are ready before they are needed
+  makeOthers(); resize(); toMenu(); bakeShadows(); weather.bakeShelter([W.grass.mesh, W.skyMesh, ...W.flowers.map(f => f.group), ...Object.values(bf).map(b => b.root), ...others.map(b => b.root), W.marker, W.blob, ...W.fx]); if (settings.weather !== 'auto') weather.force(settings.weather); ui.setWeather?.(weather.id); renderer.compile(post.overlay, camera); step(.016); draw(); ui.setLoading(1);   // rain, snow and trail shaders are ready before they are needed
   const dbg = { kinds: KINDS, guide, gov, scent, toggleMap, get tier() { return tier; }, get mapOpen() { return mapOpen; }, W, weather, audio, fly, post, ui, keys, U, camera, renderer, scene, step, draw, bloom, start, toMenu, setSpecies, sun, hemi, bakeShadows, get state() { return state; }, set state(v) { state = v; }, get fps() { return 1000 / ema; }, get stats() { return stats; }, ready: true };
   Object.defineProperties(window.__papillon, Object.getOwnPropertyDescriptors(dbg));
   const lo = W.layout; ui.setMapData?.({ radius: lo.radius, stream: lo.stream, paths: lo.paths, pool: lo.pool, cabin: lo.cabin, cliffs: [...lo.objects.cliff_a, ...lo.objects.cliff_b].map(o => [o[0], o[2]]), trees: ['tree_giant_a', 'tree_giant_b', 'tree_giant_c', 'tree_mid_a', 'tree_mid_b', 'pine_a', 'pine_b'].flatMap(n => (lo.objects[n] ?? []).filter(o => Math.hypot(o[0], o[2]) < lo.radius + 6).map(o => [o[0], o[2], (n.includes('giant') ? 6 : n.includes('mid') ? 3.4 : 2.4) * o[4]])) }); qNote();

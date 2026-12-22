@@ -1,5 +1,6 @@
 // Builds the forest from the Blender level (layout.json + field.bin + GLBs).
 import * as THREE from 'three';
+import { pickSites } from './scatter.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { Pool, cullPools } from './instances.js';
@@ -90,11 +91,9 @@ export async function loadWorld(scene, renderer, onProgress, quality) {
   // ---- objective flowers
   W.flowers = [];
   const cfs = new Map(), cfShape = c => cfs.get(c.geometry) ?? cfs.set(c.geometry, Collision.shape([c.geometry])).get(c.geometry);
-  const makeFlower = (x, z, lift, label, species, open) => {
-    const src = flowersG?.scene.getObjectByName(species) ?? plants?.scene.getObjectByName('coneflower'), pot = /cabane/.test(label) && /intérieur/i.test(label) && W.anchor.flower, float = species === 'waterlily';
-    let y = float ? -.65 : sample(x, z), n = new THREE.Vector3(0, 1, 0); if (pot) { x = pot.x; z = pot.z; }
-    const h = float || pot ? null : W.raycast(o.set(x, y + (lift ? 6.5 : 1.2), z), d.set(0, -1, 0), 12); if (pot) y = pot.y + .05; if (h) { y = h.point.y; if (lift) n.lerp(h.normal, .3).normalize(); }
-    const g = src ? src.clone(true) : new THREE.Group(); g.position.set(x, float ? y : y - .05, z); g.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), n); g.rotateY(rnd() * 6); g.scale.setScalar(pot ? .62 : 1.12);
+  const makeFlower = ({ x, z, y, normal: n, kind, label = '', species }, open = false) => {
+    const src = flowersG?.scene.getObjectByName(species) ?? plants?.scene.getObjectByName('coneflower'), pot = kind === 'pot', float = kind === 'water'; n = n.clone(); if (kind === 'rock') n.lerp(new THREE.Vector3(0, 1, 0), .7).normalize(); else n.set(0, 1, 0);
+    const g = src ? src.clone(true) : new THREE.Group(), solids = []; g.position.set(x, pot || float ? y : y - .05, z); g.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), n); g.rotateY(rnd() * 6); g.scale.setScalar(pot ? .62 : 1.12);
     const mats = [], petals = [];
     g.traverse(c => { if (!c.isMesh) return; const nm = c.material.name; c.castShadow = c.receiveShadow = true;
       const glow = { value: 0 };
@@ -105,13 +104,16 @@ export async function loadWorld(scene, renderer, onProgress, quality) {
     let hit = null; if (cone) for (const [dx, dz] of [[.013, .007], [-.05, .03], [.04, -.06], [.09, .05]]) if (hit = new THREE.Raycaster(g.position.clone().addScaledVector(n, 6).add(new THREE.Vector3(dx, 0, dz)), n.clone().negate()).intersectObject(cone, true)[0]) break;   // off-centre: a ray on the exact axis can slip between triangles
     if (!hit) console.warn('[flower] no landing pad on', species);
     const topP = hit ? hit.point.clone() : new THREE.Vector3(x, y + 1.7, z);
-    const f = { group: g, label, species, inside: !!pot, seen: false, open: open ? 1 : 0, bloomed: open, top: topP, pad: !!hit, set(k, glow) { petals.forEach(c => { const a = 1 - k, d = c.morphTargetDictionary; c.morphTargetInfluences[d.closed ?? 0] = a; if (d.mid !== undefined) c.morphTargetInfluences[d.mid] = 4 * a * (1 - a); }); mats.forEach(m => m.value = glow); } };
+    const f = { group: g, label, species, inside: pot, solids, seen: false, open: open ? 1 : 0, bloomed: open, top: topP, pad: !!hit, set(k, glow) { petals.forEach(c => { const a = 1 - k, d = c.morphTargetDictionary; c.morphTargetInfluences[d.closed ?? 0] = a; if (d.mid !== undefined) c.morphTargetInfluences[d.mid] = 4 * a * (1 - a); }); mats.forEach(m => m.value = glow); } };
     f.set(open ? 1 : 0, open ? .15 : .1);
-    g.traverse(c => { if (c.isMesh && /cone|stem/.test(c.name + c.parent.name)) col.add(cfShape(c), c.matrixWorld, kindOf(species)); });
+    g.traverse(c => { if (c.isMesh && /cone|stem/.test(c.name + c.parent.name)) solids.push(col.add(cfShape(c), c.matrixWorld, kindOf(species))); });
     return f;
   };
-  layout.flowers.forEach(f => W.flowers.push(makeFlower(...f, false)));
-  W.menuFlower = makeFlower(layout.menu[0], layout.menu[1], 0, '', 'coneflower', true);
+  W.rockKind = kindOf('rock_boulder_a'); { const [x, z] = layout.menu; W.menuFlower = makeFlower({ x, z, y: sample(x, z), normal: new THREE.Vector3(0, 1, 0), species: 'coneflower' }, true); }
+  /** Draws a new set of flowers and replaces the old one. */
+  W.scatter = seed => {
+    for (const f of W.flowers) { scene.remove(f.group); col.remove(f.solids); f.group.traverse(c => c.isMesh && c.material.dispose()); }
+    W.flowers = []; W.flowers = pickSites(W, layout, seed).map(s => makeFlower(s)); W.seed = seed; };
   onProgress(.92); await tick();
 
   W.grass = makeGrass(scene, sample); W.water = makeWater(scene, layout, sample); if (W.anchor.smoke) W.smoke = makeSmoke(scene, W.anchor.smoke); W.motes = makeMotes(scene); W.leaves = makeLeaves(scene);

@@ -8,7 +8,7 @@ export class Guide {
     this.W = world; this.on = {}; this.target = null; this.tick = 0; const n = world.flowers.length;
     // beacons
     const pl = new THREE.PlaneGeometry(1, 1), g = new THREE.InstancedBufferGeometry(); g.index = pl.index; g.setAttribute('position', pl.attributes.position); this.at = new THREE.InstancedBufferAttribute(new Float32Array(n * 4), 4); const col = new Float32Array(n * 3);
-    world.flowers.forEach((f, i) => { this.at.array.set([f.top.x, f.top.y, f.top.z, 0], i * 4); col.set(TINT[f.species] ?? TINT.coneflower, i * 3); }); g.setAttribute('at', this.at); g.setAttribute('col', new THREE.InstancedBufferAttribute(col, 3));
+    this.col = new THREE.InstancedBufferAttribute(col, 3); g.setAttribute('at', this.at); g.setAttribute('col', this.col); this.place();
     const soft = `uniform sampler2D tDepth; uniform vec2 uNF, uRes; varying float vZ; float soft(){ float d = texture2D(tDepth, gl_FragCoord.xy/uRes).r*2.-1.; float z = 2.*uNF.x*uNF.y/(uNF.y+uNF.x-d*(uNF.y-uNF.x)); return clamp((z-vZ)*1.6+.5, 0., 1.); }`;
     const mk = (geo, vs, fs, uni = {}) => { const m = new THREE.Mesh(geo, new THREE.ShaderMaterial({ transparent: true, depthTest: false, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, uniforms: { uTime: U.uTime, tDepth: wu.tDepth, uNF: wu.uNF, uRes: wu.uRes, ...uni }, vertexShader: vs, fragmentShader: soft + fs })); m.frustumCulled = false; overlay.add(m); return m; };
     this.beacon = mk(g, `attribute vec4 at; attribute vec3 col; varying vec2 q; varying vec3 vC; varying float vZ, vA; void main(){ q = position.xy*2.; vec3 rt = normalize(vec3(viewMatrix[0][0],0.,viewMatrix[2][0])); float D = distance(at.xyz,cameraPosition); float w = .55 + D*.012; vec3 p = at.xyz + rt*position.x*w*2. + vec3(0.,(position.y+.5)*(7.+D*.05)-.2,0.); vC = col; vA = at.w*smoothstep(3.,14.,D)*smoothstep(125.,80.,D); vec4 mv = viewMatrix*vec4(p,1.); vZ = -mv.z; gl_Position = projectionMatrix*mv; }`,
@@ -19,6 +19,8 @@ export class Guide {
     this.trail = mk(tg, `attribute vec4 at, s; uniform float uTime, uT0; varying vec2 q; varying float vZ, vA; void main(){ float T = uTime-uT0, k = at.w; float on = smoothstep(k*2.6, k*2.6+.35, T)*smoothstep(11.,8.,T-k*2.); vec3 p = at.xyz + (s.xyz-.5)*vec3(.55,.45,.55) + vec3(sin(uTime*1.3+s.x*30.),sin(uTime*1.7+s.y*30.),cos(uTime*1.1+s.z*30.))*.12; float run = exp(-pow(fract(k*2.-uTime*.45+s.w*.05)-.5,2.)*60.); vec4 mv = viewMatrix*vec4(p,1.); float D = -mv.z; float S = (.030+.035*s.w)*(1.+run*.9) + D*.0008; mv.xy += position.xy*2.*S; q = position.xy*2.; vZ = D-.15; vA = on*(.35+.9*run)*smoothstep(.5,1.4,D)*smoothstep(70.,40.,D); gl_Position = vA>0. ? projectionMatrix*mv : vec4(2.,2.,2.,1.); }`,
       `uniform vec3 uCol; varying vec2 q; varying float vA; void main(){ float r = length(q); if(r>1.) discard; gl_FragColor = vec4(mix(uCol, vec3(1.,.95,.8), smoothstep(.5,0.,r))*pow(1.-r,1.8)*vA*1.7*soft(), 1.); }`, this.tu); this.trail.visible = false;
   }
+  /** Reads the current set of flowers. */
+  place() { this.W.flowers.forEach((f, i) => { this.at.array.set([f.top.x, f.top.y, f.top.z, 0], i * 4); this.col.array.set(TINT[f.species] ?? TINT.coneflower, i * 3); }); this.at.needsUpdate = this.col.needsUpdate = true; }
   nearest(pos) { let b = null, d = 1e9; for (const f of this.W.flowers) if (!f.bloomed) { const D = f.top.distanceTo(pos); if (D < d) { d = D; b = f; } } return b; }
   goal(pos) { if (this.target?.bloomed) this.target = null; return this.target ?? this.nearest(pos); }
   /** where to head for right now: flowers inside the cabin are reached through its door */
@@ -30,7 +32,7 @@ export class Guide {
     const curve = new THREE.CatmullRomCurve3(pts), p = V(), span = Math.min(1, 62 / Math.max(L, 1)); for (let i = 0; i < this.N; i++) { const k = i / (this.N - 1); curve.getPoint(k * span, p); this.tp.array.set([p.x, p.y, p.z, k], i * 4); } this.tp.needsUpdate = true;
     this.tu.uT0.value = time; this.tu.uCol.value.setRGB(...(TINT[f.species] ?? TINT.coneflower)); this.until = time + 13; this.trail.visible = true; return f;
   }
-  reset() { this.target = null; this.trail.visible = false; this.W.flowers.forEach(f => f.seen = false); }
+  reset() { this.target = this.pin = null; this.place(); this.trail.visible = false; this.W.flowers.forEach(f => f.seen = false); }
   update(dt, pos, time, on) {
     if (this.trail.visible && time > this.until) this.trail.visible = false; this.beacon.visible = on;
     this.W.flowers.forEach((f, i) => { const want = f.bloomed || f.inside ? 0 : f === this.target ? 1.5 : 1, v = this.at.array[i * 4 + 3]; this.at.array[i * 4 + 3] = v + (want - v) * Math.min(1, dt * 1.6); }); this.at.needsUpdate = true;
