@@ -43,3 +43,43 @@ plants.py -> plants.glb: fern_a fern_b (≤1.5k) bush_a (≤1.5k) lupine_a lupin
   broadleaf_a (≤500) ivy_a (≤800, hanging from y=0 downwards ~5) mushroom_shelf_a (≤1k, attaches to a trunk at z=0 facing +Z)
   mushroom_a (≤800) coneflower (≤6k; children: `stem`, `cone`, `petals` with morph target `closed` (1 = asleep bud, 0 = open))
 level.py -> terrain.glb + layout.json (engine owner)
+
+# QUALITY PASS v2 (overrides the budgets and size limits above; every other rule still holds)
+Goal: objects must hold up when the camera is 1-2 units away, and look crafted, not procedural. Look at docs/renders/before_*.jpg
+(real in-game close-ups) to see what is wrong today. Everything is original work: NO downloaded model, texture, HDRI or add-on.
+
+## Levels of detail
+`X` is LOD0 (seen below ~14 units), `X_lod1` mid, `X_lod2` far. All are top-level nodes, identity transform, same pivot, same
+silhouette, same materials, same average colour (a swap must not pop). Engine cross-fades them and collides with LOD0.
+Maximum triangles LOD0 / lod1 / lod2:
+  tree_giant_* 60k/14k/4k   tree_mid_* 28k/7k/2.5k   pine_* 16k/4k/1.2k   sapling_a 8k/1.8k/500   stump_a, log_*, root_arch_a 16k/3k/-
+  rock_boulder_* 14k/2.4k/600   rock_slab_* 10k/2k/500   rock_small_* 2k/300/-   cairn_a 18k/3k/-   stele_a 18k/3k/-   lantern_a 24k/4k/-   cliff_* 36k/8k/-
+  fern_* 6k/1.3k/300   lupine_* 6k/900/200   whiteflower_a 5k/600/150   bush_a 8k/1.4k/350   broadleaf_a 2.5k/500/-   ivy_a 5k/900/-
+  mushroom_a 6k/700/-   mushroom_shelf_a 6k/900/-   coneflower 24k (single level, keep children and `closed` + `mid` morphs)
+New ground-detail assets: rocks.glb pebbles_a (3k/500/-, ~1.2 wide patch); trees.glb twigs_a (2k/400/-, fallen twigs patch), leaflitter_a (2k/400/-,
+  curled 3D dead leaves patch); plants.glb clover_a (3k/500/-), mossclump_a (3k/500/-, soft cushion with sporophytes), bluebell_a (4k/600/150).
+Spend triangles on silhouette and on forms that catch light, never on flat areas.
+## Textures and materials
+Max 2048 for bark_* rock_*, 2048 leaf atlas; WebP quality ~88; a GLB may weigh up to 22 MB. bark_* and rock_* provide basecolor, normal AND
+an ORM texture (occlusion in R, roughness in G, metal 0 in B) exported as standard glTF occlusion/metallicRoughness. Texel density >= 512 px per unit
+near eye level where tiling allows. Neutral albedo: no baked sunlight, no orange cast (bark is grey-brown to umber; sunlight is warm in engine).
+Keep basecolor between 0.04 and 0.75 linear so nothing blows out or goes black. White petals stay <= 0.72 with visible form shading in COLOR_0.
+Weather: the engine darkens/wets and snows on surfaces by world normal, so real normals matter (weighted / custom normals, no random flips).
+## No defects
+No holes, flipped faces, z-fighting, floating parts, stretched UVs, visible tiling, NaN, degenerate tris. `node tools/check-assets.mjs <file>` must pass.
+
+# EXTENSION v3 (map, cabin, flowers, guidance)
+Playable radius 100, terrain 320 wide. 12 objective flowers of 4 species. Everything stays original work (no downloads).
+New material prefixes: wood_* fabric_* metal_* (opaque, basecolor + normal + ORM, solid for collisions), glass_* (transparent, solid), glow_* (emissive).
+## flowers.glb (blender/flowers.py) - objective flowers. Same structure as `coneflower` in plants.glb: node X with children `stem`, `cone`, `petals`;
+petals has morph targets `closed` and `mid` (mid = 4k(1-k) correction so petals swing open instead of shrinking); `cone` top centre is the landing pad, on the axis x=z=0,
+wide enough for a 0.6 butterfly's feet (radius >= 0.18), material glow_cone on the cone, plant_* / leaf_* elsewhere. <= 20k tris, single level each.
+  poppy (height ~1.5, scarlet crumpled silk petals, dark pistil disc)  sunflower (~2.4, big seed disc facing UP with at most 15 deg tilt)
+  waterlily (floats: y=0 is the water surface, pads around at y~0.02, pink-white pointed petals, golden stamen crown; top ~0.55)
+Decorative, with _lod1 and _lod2 (budgets 5k/600/150): foxglove_a (~1.5 spires of spotted bells) daisy_a (clump of ox-eye daisies ~0.6) poppywild_a (clump ~0.7) forgetmenot_a (low blue carpet ~0.3) lilypad_a (group of floating pads, 1.5k/300/-)
+## cabin.glb (blender/cabin.py) - forest warden's cabin, enterable by flying through the open door
+Pivot at ground centre, front door faces +Z. Outer walls ~11 x 8.5, wall height ~4.2, ridge ~7.5, everything oversized so a 0.6 butterfly with a chase camera 2.5 units behind fits.
+Nodes: cabin_shell (walls, roof, floor, porch, chimney, stairs) cabin_props (furniture and objects, inside and out) cabin_glow (glow_* : embers, lamp glass, candle) and cabin_shell_lod1, cabin_props_lod1.
+Budgets: shell 45k / 9k, props 70k / 12k. Doorway clear opening >= 2.2 wide x 3.4 high, door leaf open against the outside wall. One big window without glass and open shutters is a second way in/out.
+Free flying volume in the middle of the room; no invisible or thin single-sided walls; closed roof (no light leaks); inside faces properly modelled.
+Empties (exported as nodes): `anchor_fire` (hearth), `anchor_lamp` (table lamp), `anchor_smoke` (chimney top), `anchor_flower` (spot for a potted-flower objective on the table or sill, clear above).

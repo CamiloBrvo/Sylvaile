@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// check-assets.mjs — validate public/models/*.glb against docs/CONTRACT.md.
+// check-assets.mjs — validate public/models/*.glb against docs/CONTRACT.md (QUALITY PASS v2).
 //
 // Usage:
 //   node tools/check-assets.mjs              # check every GLB + report contract files that are MISSING
@@ -17,20 +17,38 @@ import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const MODELS_DIR = path.join(ROOT, 'public', 'models');
 
-const MAX_BYTES = 12 * 1024 * 1024; // contract: "No GLB over 12 MB" (MiB)
-const WARN_BYTES = 10 * 1024 * 1024; // early warning
+const MB = 1024 * 1024;
+// Files under QUALITY PASS v2 (trees / rocks / plants): 22 MB limit, 2048 px texture limit.
+// Other files (butterflies, terrain) keep the original 12 MB limit and no texture-size rule.
+const V2_FILES = new Set(['trees.glb', 'rocks.glb', 'plants.glb']);
+const MAX_BYTES_V1 = 12 * MB; // contract: "No GLB over 12 MB" (MiB)
+const MAX_BYTES_V2 = 22 * MB; // QUALITY PASS v2: "a GLB may weigh up to 22 MB"
+const WARN_FRACTION = 0.9; // early warning at 90% of the limit
+const MAX_TEXTURE_PX = 2048;
 const ALLOWED_PREFIXES = ['bark_', 'rock_', 'leaf_', 'plant_', 'wing_', 'body_', 'glow_', 'moss_'];
 const EPS = 1e-6;
 const MODE_TRIANGLES = 4;
 const COMPONENT_FLOAT = 5126;
 const IDENTITY = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
 
+// Geometry thresholds.
+const DEGENERATE_AREA = 1e-10; // triangle area below this (world units^2) is degenerate
+const DEGENERATE_WARN_FRACTION = 0.005; // WARN when more than 0.5% of a node's triangles are degenerate
+const NORMAL_LEN_TOLERANCE = 0.01; // a normal is "not unit" when | |n| - 1 | > 1%
+const NORMAL_WARN_FRACTION = 0.01; // WARN when more than 1% of a node's normals are not unit length
+const LOD_SIZE_TOLERANCE = 0.12; // lod1/lod2 bounding box must be within 12% of LOD0 on each axis
+
 const BUTTERFLY_CHILDREN = ['body', 'wing_fl', 'wing_fr', 'wing_hl', 'wing_hr', 'antenna_l', 'antenna_r', 'legs'];
 const butterfly = { tris: 12000, children: BUTTERFLY_CHILDREN };
 
+// Budget helper for QUALITY PASS v2: LOD0 max triangles, then lod1 / lod2 max triangles.
+// `null` = that level is not expected (the contract's '-').
+const lods = (tris, lod1 = null, lod2 = null, extra = {}) => ({ tris, lod1, lod2, ...extra });
+
 // Contract: expected top-level nodes + triangle budgets (maxima) per file.
+// Each base node expects `X` (LOD0) plus `X_lod1` / `X_lod2` when those budgets are not null (see expandSpec).
 // `children` = descendant node names that must exist under that top-level node.
-// `morph` = { descendantName: morphTargetName } that must exist on that descendant's mesh.
+// `morph` = { descendantName: [morphTargetName, ...] } that must exist on that descendant's mesh.
 // `open: true` = file has no fixed node list (engine-owned), unknown nodes are not warned about.
 const CONTRACT = {
   'monarch.glb': { nodes: { butterfly } },
@@ -38,32 +56,45 @@ const CONTRACT = {
   'skipper.glb': { nodes: { butterfly } },
   'trees.glb': {
     nodes: {
-      tree_giant_a: { tris: 16000 }, tree_giant_b: { tris: 16000 }, tree_giant_c: { tris: 16000 },
-      tree_mid_a: { tris: 8000 }, tree_mid_b: { tris: 8000 }, sapling_a: { tris: 2000 },
-      pine_a: { tris: 4000 }, pine_b: { tris: 4000 },
-      stump_a: { tris: 3000 }, log_a: { tris: 3000 }, log_b: { tris: 3000 },
-      root_arch_a: { tris: 3000 },
+      tree_giant_a: lods(60000, 14000, 4000), tree_giant_b: lods(60000, 14000, 4000), tree_giant_c: lods(60000, 14000, 4000),
+      tree_mid_a: lods(28000, 7000, 2500), tree_mid_b: lods(28000, 7000, 2500),
+      sapling_a: lods(8000, 1800, 500),
+      pine_a: lods(16000, 4000, 1200), pine_b: lods(16000, 4000, 1200),
+      stump_a: lods(16000, 3000), log_a: lods(16000, 3000), log_b: lods(16000, 3000),
+      root_arch_a: lods(16000, 3000),
+      twigs_a: lods(2000, 400), // fallen twigs patch
+      leaflitter_a: lods(2000, 400), // curled 3D dead leaves patch
     },
   },
   'rocks.glb': {
     nodes: {
-      rock_boulder_a: { tris: 2500 }, rock_boulder_b: { tris: 2500 }, rock_boulder_c: { tris: 2500 }, rock_boulder_d: { tris: 2500 },
-      rock_slab_a: { tris: 2000 }, rock_slab_b: { tris: 2000 },
-      rock_small_a: { tris: 400 }, rock_small_b: { tris: 400 }, rock_small_c: { tris: 400 },
-      cairn_a: { tris: 3000 }, stele_a: { tris: 2000 }, lantern_a: { tris: 3000 },
-      cliff_a: { tris: 5000 }, cliff_b: { tris: 5000 },
+      rock_boulder_a: lods(14000, 2400, 600), rock_boulder_b: lods(14000, 2400, 600),
+      rock_boulder_c: lods(14000, 2400, 600), rock_boulder_d: lods(14000, 2400, 600),
+      rock_slab_a: lods(10000, 2000, 500), rock_slab_b: lods(10000, 2000, 500),
+      rock_small_a: lods(2000, 300), rock_small_b: lods(2000, 300), rock_small_c: lods(2000, 300),
+      pebbles_a: lods(3000, 500), // ~1.2 wide pebble patch
+      cairn_a: lods(18000, 3000), stele_a: lods(18000, 3000), lantern_a: lods(24000, 4000),
+      cliff_a: lods(36000, 8000), cliff_b: lods(36000, 8000),
     },
   },
   'plants.glb': {
     nodes: {
-      fern_a: { tris: 1500 }, fern_b: { tris: 1500 }, bush_a: { tris: 1500 },
-      lupine_a: { tris: 900 }, lupine_b: { tris: 900 }, whiteflower_a: { tris: 500 },
-      grass_a: { tris: 150 }, grass_b: { tris: 150 }, broadleaf_a: { tris: 500 },
-      ivy_a: { tris: 800 }, mushroom_shelf_a: { tris: 1000 }, mushroom_a: { tris: 800 },
+      fern_a: lods(6000, 1300, 300), fern_b: lods(6000, 1300, 300),
+      bush_a: lods(8000, 1400, 350),
+      lupine_a: lods(6000, 900, 200), lupine_b: lods(6000, 900, 200),
+      whiteflower_a: lods(5000, 600, 150),
+      bluebell_a: lods(4000, 600, 150),
+      clover_a: lods(3000, 500), // ground detail
+      mossclump_a: lods(3000, 500), // soft cushion with sporophytes
+      // Not in the QUALITY PASS v2 budget table; kept at the v1 budget so the file still checks.
+      grass_a: lods(900), grass_b: lods(900),
+      broadleaf_a: lods(2500, 500),
+      ivy_a: lods(5000, 900),
+      mushroom_shelf_a: lods(6000, 900), mushroom_a: lods(6000, 700),
       coneflower: {
-        tris: 6000,
+        tris: 24000, // single level: no lod1/lod2
         children: ['stem', 'cone', 'petals'],
-        morph: { petals: 'closed' },
+        morph: { petals: ['closed', 'mid'] },
       },
     },
   },
@@ -82,6 +113,20 @@ function fileSpecFor(fileName) {
   return CONTRACT[fileName] ?? null;
 }
 
+// Flatten a file spec into every expected top-level node: base nodes plus their LOD nodes.
+// Returns Map name -> { tris, children?, morph?, lodOf?, level? }.
+function expandSpec(spec) {
+  const out = new Map();
+  if (!spec) return out;
+  for (const [base, s] of Object.entries(spec.nodes)) {
+    out.set(base, { ...s, lodOf: null, level: null });
+    for (const level of ['lod1', 'lod2']) {
+      if (s[level] != null) out.set(`${base}_${level}`, { tris: s[level], lodOf: base, level });
+    }
+  }
+  return out;
+}
+
 function listSubtree(node, out = []) {
   out.push(node);
   for (const c of node.listChildren()) listSubtree(c, out);
@@ -95,7 +140,8 @@ function primTriangles(prim) {
   return Math.floor(count / 3);
 }
 
-function hasNaN(accessor) {
+// True if any value is NaN or +/-Infinity.
+function hasNonFinite(accessor) {
   if (!accessor) return false;
   const arr = accessor.getArray();
   for (let i = 0; i < arr.length; i++) if (!Number.isFinite(arr[i])) return true;
@@ -111,10 +157,22 @@ function xform(m, x, y, z) {
   ];
 }
 
+// True if a material references any of the core glTF texture slots.
+const hasAnyTexture = (mat) =>
+  [mat.getBaseColorTexture(), mat.getNormalTexture(), mat.getMetallicRoughnessTexture(), mat.getOcclusionTexture(), mat.getEmissiveTexture()]
+    .some(Boolean);
+
+// Vertex index for triangle corner k of a primitive (indices if present, else sequential).
+const cornerIndex = (idxArr, k) => (idxArr ? idxArr[k] : k);
+
 // ---------- per-file check ----------
 
 async function checkFile(fileName, filePath, io) {
   const spec = fileSpecFor(fileName);
+  const expected = expandSpec(spec);
+  const isV2 = V2_FILES.has(fileName);
+  const maxBytes = isV2 ? MAX_BYTES_V2 : MAX_BYTES_V1;
+  const warnBytes = maxBytes * WARN_FRACTION;
   let stat;
   try {
     stat = fs.statSync(filePath);
@@ -123,10 +181,11 @@ async function checkFile(fileName, filePath, io) {
     return;
   }
 
-  if (stat.size > MAX_BYTES) {
-    add('FAIL', fileName, '(file)', `size ${(stat.size / 1048576).toFixed(2)} MB exceeds 12 MB`);
-  } else if (stat.size > WARN_BYTES) {
-    add('WARN', fileName, '(file)', `size ${(stat.size / 1048576).toFixed(2)} MB is close to the 12 MB limit`);
+  const limitMB = maxBytes / MB;
+  if (stat.size > maxBytes) {
+    add('FAIL', fileName, '(file)', `size ${(stat.size / MB).toFixed(2)} MB exceeds ${limitMB} MB`);
+  } else if (stat.size > warnBytes) {
+    add('WARN', fileName, '(file)', `size ${(stat.size / MB).toFixed(2)} MB is close to the ${limitMB} MB limit`);
   }
 
   let doc;
@@ -138,6 +197,20 @@ async function checkFile(fileName, filePath, io) {
   }
 
   const root = doc.getRoot();
+
+  // Textures: max size (QUALITY PASS v2 files only).
+  if (isV2) {
+    for (const tex of root.listTextures()) {
+      const size = tex.getSize();
+      const texName = tex.getName() || tex.getURI() || '(unnamed)';
+      if (!size) {
+        add('WARN', fileName, '(file)', `texture "${texName}": size could not be read`);
+      } else if (Math.max(size[0], size[1]) > MAX_TEXTURE_PX) {
+        add('FAIL', fileName, '(file)', `texture "${texName}" is ${size[0]}x${size[1]}, max is ${MAX_TEXTURE_PX}x${MAX_TEXTURE_PX}`);
+      }
+    }
+  }
+
   const topNodes = [...new Set(root.listScenes().flatMap((s) => s.listChildren()))];
   if (topNodes.length === 0) add('FAIL', fileName, '(file)', 'no scene nodes');
 
@@ -148,16 +221,20 @@ async function checkFile(fileName, filePath, io) {
     topByName.set(name, n);
   }
 
-  // Expected top-level nodes present?
-  if (spec) {
-    for (const expected of Object.keys(spec.nodes)) {
-      if (!topByName.has(expected)) add('FAIL', fileName, expected, 'missing expected top-level node');
-    }
+  // Expected top-level nodes (base + LOD) present? Missing v2 nodes are FAIL with a clear message.
+  for (const [name, exp] of expected) {
+    if (topByName.has(name)) continue;
+    const what = exp.lodOf ? ` (${exp.level} level of "${exp.lodOf}")` : '';
+    const why = isV2 ? ' — required by docs/CONTRACT.md QUALITY PASS v2, re-export the file with it' : '';
+    add('FAIL', fileName, name, `missing expected node "${name}"${what}${why}`);
   }
+
+  // Bounding box of each checked top-level node, for the LOD size comparison below.
+  const sizes = new Map();
 
   for (const top of topNodes) {
     const name = top.getName() || '(unnamed)';
-    const nodeSpec = spec?.nodes[name] ?? null;
+    const nodeSpec = expected.get(name) ?? null;
 
     if (spec && !spec.open && !nodeSpec) {
       add('WARN', fileName, name, 'top-level node is not listed in the contract');
@@ -177,6 +254,9 @@ async function checkFile(fileName, filePath, io) {
     }
 
     let tris = 0;
+    let degenerate = 0;
+    let notUnitNormals = 0;
+    let normalCount = 0;
     let min = [Infinity, Infinity, Infinity];
     let max = [-Infinity, -Infinity, -Infinity];
     const primMsgs = new Set();
@@ -187,29 +267,35 @@ async function checkFile(fileName, filePath, io) {
       if (!mesh) continue;
       const world = node.getWorldMatrix();
       const meshExtras = mesh.getExtras() ?? {};
+      const nodeName = node.getName();
 
-      // Morph target requirement for this descendant.
-      if (nodeSpec?.morph && nodeSpec.morph[node.getName()]) {
-        const want = nodeSpec.morph[node.getName()];
+      // Morph target requirements for this descendant (all named targets must exist).
+      const wantMorphs = nodeSpec?.morph?.[nodeName] ?? [];
+      if (wantMorphs.length) {
         const has = mesh.listPrimitives().some((p) => p.listTargets().length > 0);
-        const named = Array.isArray(meshExtras.targetNames) && meshExtras.targetNames.includes(want);
-        if (!has) primMsgs.add(`"${node.getName()}" has no morph targets (need "${want}")`);
-        else if (!named) primMsgs.add(`"${node.getName()}" morph target "${want}" not found (mesh extras.targetNames)`);
+        const targetNames = Array.isArray(meshExtras.targetNames) ? meshExtras.targetNames : [];
+        if (!has) {
+          primMsgs.add(`"${nodeName}" has no morph targets (need ${wantMorphs.map((w) => `"${w}"`).join(' and ')})`);
+        } else {
+          for (const want of wantMorphs) {
+            if (!targetNames.includes(want)) primMsgs.add(`"${nodeName}" morph target "${want}" not found (mesh extras.targetNames)`);
+          }
+        }
       }
 
       for (const prim of mesh.listPrimitives()) {
         anyPrim = true;
         const mat = prim.getMaterial();
         const matName = mat ? mat.getName() : '';
-        const where = `${node.getName()}/${matName || '(no material)'}`;
+        const where = `${nodeName}/${matName || '(no material)'}`;
 
         const mode = prim.getMode();
         if (mode !== MODE_TRIANGLES) primMsgs.add(`${where}: primitive mode ${mode}, must be triangles`);
         else tris += primTriangles(prim);
 
-        if (!mat && node.getName() !== 'terrain') primMsgs.add(`${node.getName()}: primitive has no material`);
-        else if (!matName && node.getName() === 'terrain') { /* the engine supplies the ground shader */ }
-        else if (!matName) primMsgs.add(`${node.getName()}: material has no name`);
+        if (!mat && nodeName !== 'terrain') primMsgs.add(`${nodeName}: primitive has no material`);
+        else if (!matName && nodeName === 'terrain') { /* the engine supplies the ground shader */ }
+        else if (!matName) primMsgs.add(`${nodeName}: material has no name`);
         else if (!ALLOWED_PREFIXES.some((p) => matName.startsWith(p))) {
           primMsgs.add(`${where}: material name prefix not allowed (use ${ALLOWED_PREFIXES.join(' ')})`);
         }
@@ -219,19 +305,85 @@ async function checkFile(fileName, filePath, io) {
           if (!mat.getDoubleSided()) primMsgs.add(`${where}: leaf material must be doubleSided`);
         }
 
+        // Bark / rock materials: basecolor, normal and metallicRoughness textures are all required.
+        if (mat && /^(bark_|rock_)/.test(matName)) {
+          if (!mat.getBaseColorTexture()) primMsgs.add(`${where}: material needs a baseColor texture`);
+          if (!mat.getNormalTexture()) primMsgs.add(`${where}: material needs a normal texture`);
+          if (!mat.getMetallicRoughnessTexture()) primMsgs.add(`${where}: material needs a metallicRoughness texture`);
+        }
+
         const pos = prim.getAttribute('POSITION');
         const normal = prim.getAttribute('NORMAL');
         const color = prim.getAttribute('COLOR_0');
+        const uv = prim.getAttribute('TEXCOORD_0');
         if (!normal) primMsgs.add(`${where}: missing NORMAL`);
         if (!color) primMsgs.add(`${where}: missing COLOR_0`);
-        if (hasNaN(pos)) primMsgs.add(`${where}: NaN in POSITION`);
-        if (hasNaN(normal)) primMsgs.add(`${where}: NaN in NORMAL`);
+        if (mat && hasAnyTexture(mat) && !uv) primMsgs.add(`${where}: textured material has no TEXCOORD_0 (UVs)`);
+
+        // NaN / Infinity in every attribute, including morph targets.
+        for (const sem of prim.listSemantics()) {
+          if (hasNonFinite(prim.getAttribute(sem))) primMsgs.add(`${where}: NaN/Inf in ${sem}`);
+        }
+        prim.listTargets().forEach((target, ti) => {
+          for (const sem of target.listSemantics()) {
+            if (hasNonFinite(target.getAttribute(sem))) primMsgs.add(`${where}: NaN/Inf in morph target ${ti} ${sem}`);
+          }
+        });
 
         const isFoliage = fileName === 'plants.glb' || matName.startsWith('leaf_');
         if (isFoliage) {
           const wind = prim.getAttribute('_WIND');
           if (!wind) primMsgs.add(`${where}: foliage mesh missing _WIND attribute`);
           else if (wind.getComponentType() !== COMPONENT_FLOAT) primMsgs.add(`${where}: _WIND must be float`);
+        }
+
+        const idx = prim.getIndices();
+        const idxArr = idx ? idx.getArray() : null;
+        const vertexCount = pos ? pos.getCount() : 0;
+
+        // Index range.
+        if (idxArr) {
+          let outOfRange = 0;
+          let firstBad = -1;
+          for (let i = 0; i < idxArr.length; i++) {
+            if (idxArr[i] < 0 || idxArr[i] >= vertexCount) {
+              outOfRange++;
+              if (firstBad < 0) firstBad = idxArr[i];
+            }
+          }
+          if (outOfRange) primMsgs.add(`${where}: index out of range (${outOfRange} indices, first ${firstBad}, ${vertexCount} vertices)`);
+        }
+
+        // Normal length (raw mesh space) and triangle degeneracy (world space, MODE_TRIANGLES only).
+        if (normal) {
+          const na = normal.getArray();
+          const nStride = normal.getElementSize();
+          for (let i = 0; i + nStride <= na.length; i += nStride) {
+            const len = Math.hypot(na[i], na[i + 1], na[i + 2]);
+            normalCount++;
+            if (Math.abs(len - 1) > NORMAL_LEN_TOLERANCE) notUnitNormals++;
+          }
+        }
+
+        if (pos && mode === MODE_TRIANGLES) {
+          const pa = pos.getArray();
+          const triCount = primTriangles(prim);
+          for (let t = 0; t < triCount; t++) {
+            const ia = cornerIndex(idxArr, t * 3) * 3;
+            const ib = cornerIndex(idxArr, t * 3 + 1) * 3;
+            const ic = cornerIndex(idxArr, t * 3 + 2) * 3;
+            if (ia + 2 >= pa.length || ib + 2 >= pa.length || ic + 2 >= pa.length) continue; // reported as out of range
+            const A = xform(world, pa[ia], pa[ia + 1], pa[ia + 2]);
+            const B = xform(world, pa[ib], pa[ib + 1], pa[ib + 2]);
+            const C = xform(world, pa[ic], pa[ic + 1], pa[ic + 2]);
+            const u = [B[0] - A[0], B[1] - A[1], B[2] - A[2]];
+            const v = [C[0] - A[0], C[1] - A[1], C[2] - A[2]];
+            const cx = u[1] * v[2] - u[2] * v[1];
+            const cy = u[2] * v[0] - u[0] * v[2];
+            const cz = u[0] * v[1] - u[1] * v[0];
+            const area = 0.5 * Math.hypot(cx, cy, cz);
+            if (area < DEGENERATE_AREA) degenerate++;
+          }
         }
 
         if (pos) {
@@ -248,6 +400,13 @@ async function checkFile(fileName, filePath, io) {
     // Any missing/failed primitive-level messages attach to this top-level node.
     for (const msg of primMsgs) add('FAIL', fileName, name, msg);
 
+    if (tris > 0 && degenerate / tris > DEGENERATE_WARN_FRACTION) {
+      add('WARN', fileName, name, `${degenerate} degenerate triangles (${((100 * degenerate) / tris).toFixed(2)}%, area < ${DEGENERATE_AREA}, WARN above 0.5%)`);
+    }
+    if (normalCount > 0 && notUnitNormals / normalCount > NORMAL_WARN_FRACTION) {
+      add('WARN', fileName, name, `${notUnitNormals} normals not unit length (${((100 * notUnitNormals) / normalCount).toFixed(2)}%, WARN above 1%)`);
+    }
+
     if (nodeSpec?.tris !== undefined && tris > nodeSpec.tris) {
       add('FAIL', fileName, name, `triangles ${tris} exceed budget ${nodeSpec.tris}`);
     }
@@ -255,6 +414,7 @@ async function checkFile(fileName, filePath, io) {
     const size = anyPrim && Number.isFinite(min[0])
       ? [max[0] - min[0], max[1] - min[1], max[2] - min[2]]
       : [0, 0, 0];
+    sizes.set(name, size);
 
     rows.push({
       file: fileName,
@@ -263,6 +423,22 @@ async function checkFile(fileName, filePath, io) {
       budget: nodeSpec?.tris,
       size,
     });
+  }
+
+  // LOD bounding boxes: lod1 / lod2 must match LOD0 size within 12% on each axis (WARN).
+  for (const [name, exp] of expected) {
+    if (!exp.lodOf) continue;
+    const base = sizes.get(exp.lodOf);
+    const lod = sizes.get(name);
+    if (!base || !lod) continue; // missing nodes are already FAIL
+    const bad = [];
+    for (let i = 0; i < 3; i++) {
+      const ref = base[i];
+      if (ref <= EPS) continue;
+      const dev = Math.abs(lod[i] - ref) / ref;
+      if (dev > LOD_SIZE_TOLERANCE) bad.push(`${'xyz'[i]} ${fmt(lod[i])} vs LOD0 ${fmt(ref)} (${(100 * dev).toFixed(1)}% off)`);
+    }
+    if (bad.length) add('WARN', fileName, name, `LOD ${exp.level} bounding box differs from "${exp.lodOf}" by more than 12%: ${bad.join('; ')}`);
   }
 
   // Note: a file with no contract nodes but no problems still gets one row per node above.
