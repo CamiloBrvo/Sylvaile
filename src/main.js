@@ -122,7 +122,8 @@ function step(dt) {
   sun.intensity = (5.0 + 1.3 * bloomK) * wc.sun; hemi.intensity = (1.85 + .35 * bloomK) * wc.hemi; hemi.color.setRGB(lerp(.33, .40, wc.cloud), lerp(.62, .50, wc.cloud), lerp(.65, .56, wc.cloud)); post.mComp.uniforms.uFogK.value = wc.fog; post.mComp.uniforms.uShaftK.value = wc.shaft; W.motes.mat.uniforms.uGlow.value *= 1 - wc.rain;
   const f = post.mFinal.uniforms;
   if (state === 'menu') { tMenu += dt; post.mComp.uniforms.uAll.value = 1; fly.sync(dt); const a = W.menuCam + Math.sin(tMenu * .12) * .07, r = 2.25 * Math.max(1, 1.25 / camera.aspect), p = fly.pos; camera.position.set(p.x + Math.sin(a) * r, p.y + .16 + Math.sin(tMenu * .17) * .04, p.z + Math.cos(a) * r);
-    menuPan = damp(menuPan, ui.screen === 'menu' || ui.screen === 'loading' ? 0 : .62 * Math.min(1, camera.aspect / 1.6), 4, dt); camera.lookAt(p.x - Math.cos(a) * menuPan, p.y + .30 * r / 2.25, p.z + Math.sin(a) * menuPan);   // settings and controls: slide the flower to the right, clear of the text if (camera.fov !== 42) { camera.fov = 42; camera.updateProjectionMatrix(); } fly.fov = 42;
+    menuPan = damp(menuPan, ui.screen === 'menu' || ui.screen === 'loading' ? 0 : .62 * Math.min(1, camera.aspect / 1.6), 4, dt); camera.lookAt(p.x - Math.cos(a) * menuPan, p.y + .30 * r / 2.25, p.z + Math.sin(a) * menuPan);   // settings and controls: slide the flower to the right, clear of the text
+    if (camera.fov !== 58) { camera.fov = 58; camera.updateProjectionMatrix(); } fly.fov = 58;
     f.uDof.value = QUAL[tier].dof * .42; f.uFocus.value = camera.position.distanceTo(p); }
   else { if (state === 'play') { stats.t += dt; fly.gust = weather.gust; fly.update(dt, keys); hud(dt); if (mapOpen) ui.updateMap?.(mapState()); } else if (state === 'end') fly.update(dt, keys);
     f.uDof.value = damp(f.uDof.value, fly.landed ? .55 * QUAL[tier].dof : 0, 3, dt); f.uFocus.value = camera.position.distanceTo(fly.pos); }
