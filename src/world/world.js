@@ -5,6 +5,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { Pool, cullPools } from './instances.js';
 import { Collision } from './collision.js';
+import { Cave } from './cave.js';
 import { gameMaterial, patch, U, LITE } from './materials.js';
 import { capTexture } from '../game/quality.js';
 
@@ -13,20 +14,20 @@ export const KINDS = [
   [/^stump/, 'Vieille souche'], [/^log/, 'Tronc couché'], [/^root_arch/, 'Arche de racines'], [/^rock_boulder/, 'Rocher'], [/^rock_slab/, 'Dalle de pierre'],
   [/^rock_small/, 'Caillou'], [/^cairn/, 'Cairn'], [/^stele/, 'Stèle gravée'], [/^lantern/, 'Lanterne de pierre'], [/^cliff/, 'Falaise'], [/^coneflower/, 'Échinacée'], [/^mushroom/, 'Champignon'], [/^cabin/, 'Cabane du garde'],
   [/^lupine/, 'Lupin'], [/^whiteflower/, 'Achillée'], [/^bluebell/, 'Jacinthe des bois'], [/^foxglove/, 'Digitale'], [/^daisy/, 'Marguerite'], [/^poppywild/, 'Coquelicot'], [/^lilypad/, 'Feuille de nénuphar'], [/^bush/, 'Buisson'], [/^fern/, 'Fougère'],
-  [/^(poppy|sunflower|waterlily)/, 'Grande fleur']];
+  [/^(poppy|sunflower|waterlily)/, 'Grande fleur'], [/^cave_rock/, 'Sanctuaire'], [/^cave_tree/, 'Arbre-mère']];
 const kindOf = n => KINDS.findIndex(([r]) => r.test(n));
 
 export async function loadWorld(scene, renderer, onProgress, quality) {
   LITE.on = quality.lite;
-  const mgr = new THREE.LoadingManager(); mgr.onProgress = (_, a, b) => onProgress(.7 * a / Math.max(b, 34));
+  const mgr = new THREE.LoadingManager(); mgr.onProgress = (_, a, b) => onProgress(.7 * a / Math.max(b, 36));
   const gl = new GLTFLoader(mgr).setMeshoptDecoder(MeshoptDecoder), tl = new THREE.TextureLoader(mgr);
   const base = import.meta.env.BASE_URL;
   const model = n => gl.loadAsync(`${base}models/${n}.glb`).catch(e => (console.warn('[assets] missing', n, e.message), null));
   const tex = async (n, srgb) => { const t = await tl.loadAsync(`${base}textures/${n}.jpg`); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; if (srgb) t.colorSpace = THREE.SRGBColorSpace; return t; };
   const kinds = ['monarch', 'admiral', 'skipper', 'peacock', 'machaon', 'morpho', 'brimstone', 'apollo'], flying = Promise.all(kinds.map(model)), beasts = ['deer', 'fox', 'rabbit', 'jay'], living = Promise.all(beasts.map(model));
-  const [layout, field, terrain, trees, rocks, plants, flowersG, cabinG, ...T] = await Promise.all([
+  const [layout, field, terrain, trees, rocks, plants, flowersG, cabinG, caveG, runes, ...T] = await Promise.all([
     fetch(`${base}layout.json`).then(r => r.json()), fetch(`${base}field.bin`).then(r => r.arrayBuffer()).then(b => new Float32Array(b)),
-    model('terrain'), model('trees'), model('rocks'), model('plants'), model('flowers'), model('cabin'),
+    model('terrain'), model('trees'), model('rocks'), model('plants'), model('flowers'), model('cabin'), model('cave'), tex('runes'),
     tex('grass', 1), tex('grass_n'), tex('soil', 1), tex('soil_n'), tex('litter', 1), tex('litter_n'), tex('moss', 1), tex('moss_n')]);
   ['uGrass', 'uGrassN', 'uSoil', 'uSoilN', 'uLitter', 'uLitterN', 'uMoss', 'uMossN'].forEach((k, i) => U[k].value = T[i]);
   const N = layout.n, S = layout.size;
@@ -49,12 +50,14 @@ export async function loadWorld(scene, renderer, onProgress, quality) {
       parts.push({ geometry: geo, material: gameMaterial(o.material, hasWind && !rigid), solid: rigid, leaf: o.material.name.startsWith('leaf_') }); });
   });
   if (lib.cabin_shell) { lib.cabin = [...lib.cabin_shell, ...(lib.cabin_props ?? []), ...(lib.cabin_glow ?? [])]; if (lib.cabin_shell_lod1) lib.cabin_lod1 = [...lib.cabin_shell_lod1, ...(lib.cabin_props_lod1 ?? []), ...(lib.cabin_glow ?? [])]; }
+  // the waterfall cliff of the cave file has a doorway: it replaces the plain one
+  if (caveG) for (const n of ['cliff_b', 'cliff_b_lod1']) { const o = caveG.scene.getObjectByName(n); if (o && lib[n]) lib[n] = [{ ...lib[n][0], geometry: o.geometry }]; }
   W.lib = lib;
 
   // ---- collisions
   const col = W.col = new Collision(), shapes = {}, m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), p = new THREE.Vector3(), s3 = new THREE.Vector3();
   const matrix = ([x, y, z, ry, s, tx, tz], out = new THREE.Matrix4()) => out.compose(p.set(x, y, z), q.setFromEuler(e.set(tx, ry, tz, 'YXZ')), s3.setScalar(s));
-  if (terrain) { const t = terrain.scene.getObjectByProperty('isMesh', true); t.geometry.computeVertexNormals();
+  if (terrain) { const t = terrain.scene.getObjectByProperty('isMesh', true); t.geometry.computeVertexNormals(); if (caveG) Cave.openGround(t.geometry);
     t.material = patch(new (LITE.on ? THREE.MeshLambertMaterial : THREE.MeshStandardMaterial)({ vertexColors: false, ...(LITE.on ? {} : { roughness: .95 }) }), { terrain: true, vertexPars: 'attribute vec4 color; varying vec4 vTC;', vertex: 'vTC = color;', pars: 'varying vec4 vTC;\n#define vColor vTC' });
     t.receiveShadow = t.castShadow = true; scene.add(t); W.terrain = t; col.add(Collision.shape([t.geometry]), new THREE.Matrix4(), 0); }
 
@@ -119,6 +122,7 @@ export async function loadWorld(scene, renderer, onProgress, quality) {
   onProgress(.92); await tick();
 
   W.grass = makeGrass(scene, sample); W.water = makeWater(scene, layout, sample); if (W.anchor.smoke) W.smoke = makeSmoke(scene, W.anchor.smoke); W.motes = makeMotes(scene); W.leaves = makeLeaves(scene);
+  W.inCave = () => false; if (caveG && trees && rocks) { W.cave = new Cave({ W, scene, gltf: caveG, trees, rocks, runes, tier: quality.name, kinds: { cave: kindOf('cave_rock'), tree: kindOf('cave_tree') } }); W.inCave = p => W.cave.inside(p); }
   const sk = makeSky(scene); W.sky = sk.material; W.skyMesh = sk; W.fx = [...W.motes.meshes, W.leaves.mesh]; if (W.smoke) W.fx.push(W.smoke); if (W.anchor.fire) W.fx.push(makeFire(scene, W.anchor.fire));
   W.cull = (cam, k = 1) => cullPools(W.pools, cam, k); W.showAll = () => W.pools.forEach(p => p.all(0));
   return W;
@@ -139,7 +143,8 @@ function makeGrass(scene, sample) {
     vertexPars: `attribute vec4 aux; attribute vec2 cell; uniform sampler2D uField; uniform float uR; uniform vec3 uCamP; varying vec3 vG; varying float vTip;`,
     vertex: /* glsl */`
       vec2 gp = cell + position.xz; vec4 fd = texture2D(uField, (gp/uFieldSize)*(320./321.)+.5); float dist = distance(gp, uCamP.xz);
-      float keep = 1. - smoothstep(.25,.7, fd.g + (aux.w-.5)*.35); keep *= step(aux.z, 1.02 - dist/uR); keep *= smoothstep(.15,.45, fd.a + aux.w*.2);
+      float keep = 1. - smoothstep(.25,.7, fd.g + (aux.w-.5)*.35); keep *= step(aux.z, 1.02 - dist/uR); keep *= smoothstep(.15,.45, fd.a + aux.w*.2); keep *= 1.-step(abs(gp.x-2.),2.1)*step(abs(gp.y+56.2),2.1);   // the passage behind the waterfall
+     
       float clump = vnoise(gp*.55); keep *= smoothstep(.12,.4, clump+aux.w*.35);
       float hgt = (.16 + .30*aux.w*clump + .16*clump) * keep; float wid = (.0075+.006*aux.w)*(1.+dist*.075)*step(.01,keep);
       float ca = cos(aux.y), sa = sin(aux.y), tt = position.y; vec2 bendD = vec2(-sa,ca)*(.35+.5*aux.w)*hgt*tt*tt;
@@ -183,10 +188,11 @@ function makeWater(scene, layout, sample) {
   const cb = layout.objects.cliff_b[0], H = cb[1] + 5.95 - LV, fg = new THREE.PlaneGeometry(2.9, 1, 14, 30), fp = fg.attributes.position;
   for (let i = 0; i < fp.count; i++) { const t = .5 - fp.getY(i), x = fp.getX(i); fp.setXYZ(i, x * (1 + .15 * t), LV + H * (1 - t * t * .8 - t * .2), 1.2 * Math.sqrt(t) - Math.cos(x * .9) * .15); }
   fg.computeVertexNormals();
-  const fm = patch(new THREE.MeshLambertMaterial({ transparent: true, side: THREE.DoubleSide }), { key: 'fall', vertexPars: 'varying vec2 vUvW;', vertex: 'vUvW = uv;', pars: 'varying vec2 vUvW;',
+  const uPart = { value: 0 };   // 1: the curtain is drawn aside in front of the secret door
+  const fm = patch(new THREE.MeshLambertMaterial({ transparent: true, side: THREE.DoubleSide }), { key: 'fall', uniforms: { uPart }, vertexPars: 'varying vec2 vUvW;', vertex: 'vUvW = uv;', pars: 'varying vec2 vUvW; uniform float uPart; float lip;',
     color: `float y = 1.-vUvW.y; float t1 = vnoise(vec2(vUvW.x*16., y*3.2-uTime*2.4)), t2 = vnoise(vec2(vUvW.x*38., y*6.-uTime*3.7)); float e = smoothstep(0.,.16,vUvW.x+t1*.08)*smoothstep(1.,.84,vUvW.x-t1*.08);
-      diffuseColor = vec4(mix(vec3(.30,.50,.50), vec3(.95,1.,.98), smoothstep(.3,.8,t1*.6+t2*.5)), e*mix(.55,1.,smoothstep(.25,.7,t1*.6+t2*.45)+y*.2)); if (diffuseColor.a < .3) discard;`, emissive: 'outgoingLight += diffuseColor.rgb*.10;' });
-  const fall = new THREE.Mesh(fg, fm); fall.position.set(cb[0], 0, cb[2] + 1.35); scene.add(fall);
+      diffuseColor = vec4(mix(vec3(.30,.50,.50), vec3(.95,1.,.98), smoothstep(.3,.8,t1*.6+t2*.5)), e*mix(.55,1.,smoothstep(.25,.7,t1*.6+t2*.45)+y*.2)); float gp = uPart*.345*smoothstep(.40,.62,y)+(t1-.5)*.05*uPart*smoothstep(.42,.55,y)-step(uPart,.001)-.02*smoothstep(.46,.42,y), gx = abs(vUvW.x-.5)-gp; lip = uPart*smoothstep(.10,.0,gx)*smoothstep(.40,.55,y); if (diffuseColor.a < .3 || gx < 0.) discard; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.), lip*.5);`, emissive: 'outgoingLight += diffuseColor.rgb*.10;' });
+  fm.userData.uPart = uPart; const fall = new THREE.Mesh(fg, fm); fall.position.set(cb[0], 0, cb[2] + 1.35); scene.add(fall);
   const bk = layout.brook, bl = layout.brookY;
   /** water height at a point, -99 on dry land */
   const at = (x, z) => { const g = sample(x, z); if (z < -56.5) { if (g < bl && g > bl - 1.6) for (const [a, c] of bk) if (Math.hypot(x - a, z - c) < 3.4) return bl; return -99; } return g < LV ? LV : -99; };

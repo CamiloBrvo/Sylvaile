@@ -48,14 +48,14 @@ export class Post {
         for(int i=-4;i<=4;i++){ if(i==0) continue; vec3 q = texture2D(tA, vUv+uDir*float(i)).rgb;
           float k = exp(-float(i*i)*.09)/(1.+abs(q.b-c.b)*4./(.15+c.b*.12)); s += q.rg*k; w += k; }
         gl_FragColor = vec4(s/w, c.b, 1.); }`, { tA: { value: null }, uDir: { value: new THREE.Vector2() } });
-    this.mComp = mk(/* glsl */`varying vec2 vUv; ${RECON} uniform sampler2D tScene, tV; uniform vec2 uHalf; uniform vec3 uSunDir; uniform vec4 uLife[12]; uniform float uGlow, uAll, uFogK, uShaftK, uCloud, uFlash; uniform vec3 uPlayer, uFogCol;
+    this.mComp = mk(/* glsl */`varying vec2 vUv; ${RECON} uniform sampler2D tScene, tV; uniform vec2 uHalf; uniform vec3 uSunDir; uniform vec4 uLife[12]; uniform float uGlow, uAll, uCave, uFogK, uShaftK, uCloud, uFlash; uniform vec3 uPlayer, uFogCol;
       void main(){
         vec3 col = texture2D(tScene, vUv).rgb; float d = texture2D(tDepth, vUv).r; vec3 P = worldAt(vUv,d), V = P-uCam; float L = length(V); V/=L; float z = linZ(d);
         // depth-aware upsample
         vec2 acc = vec2(0.); float w = 1e-4;
         for(int i=0;i<4;i++){ vec2 o = vec2(float(i&1)-.5, float(i>>1)-.5)*uHalf; vec3 q = texture2D(tV, vUv+o).rgb; float k = 1./(.02+abs(q.b-z)/z); acc += q.rg*k; w += k; }
         acc /= w; bool sky = d >= .99999;
-        float life = uAll; for(int i=0;i<12;i++) life = max(life, smoothstep(uLife[i].w, uLife[i].w*.72, length(P-uLife[i].xyz))*step(.1,uLife[i].w));
+        float life = max(uAll, uCave); for(int i=0;i<12;i++) life = max(life, smoothstep(uLife[i].w, uLife[i].w*.72, length(P-uLife[i].xyz))*step(.1,uLife[i].w));
         life = max(life, smoothstep(.85,.45,length(P-uPlayer)));
         if(!sky){
           col *= mix(vec3(.16,.23,.24), vec3(1.), acc.g);
@@ -65,13 +65,14 @@ export class Post {
         vec3 fogC = mix(vec3(.070,.165,.165), vec3(.17,.29,.27), smoothstep(-.12,.5,V.y));
         fogC = mix(fogC, vec3(.95,.83,.52), pow(mu,9.)*(.30+.25*uGlow)) * (.80+.3*uGlow);
         fogC = mix(fogC, uFogCol*(.85+.5*smoothstep(-.1,.6,V.y)) + vec3(.35,.30,.20)*pow(mu,6.)*(1.-uCloud)*uShaftK, min(uCloud*1.05,1.)) + uFlash*vec3(.16,.19,.26);
+        fogC = mix(fogC, vec3(.020,.060,.072), uCave);
         float hf = exp(-max(mix(uCam.y,P.y,.6),0.)*.045);
-        float f = 1.-exp(-pow(L*.0150, 1.6)*(.45+.75*hf)*uFogK); if(sky) f = .0;
+        float f = 1.-exp(-pow(L*.0150, 1.6)*(.45+.75*hf)*uFogK); if(sky) f = .0; f *= 1.-.45*uCave;
         col = mix(col, fogC, clamp(f,0.,.97));
         float phase = .12 + .50*pow(mu,3.) + .55*pow(mu,18.); acc.r = acc.r*mix(.55,1.25,smoothstep(.10,.55,acc.r));
         col += vec3(1.,.86,.58)*acc.r*phase*(1.05+.55*uGlow)*uShaftK;
         gl_FragColor = vec4(col, 1.);
-      }`, { tScene: { value: null }, tV: { value: null }, uHalf: { value: new THREE.Vector2() }, uLife: { value: this.life }, uGlow: { value: 0 }, uAll: { value: 0 }, uPlayer: U.uPlayer, uFogK: { value: 1 }, uShaftK: { value: 1 }, uCloud: U.uCloud, uFlash: U.uFlash, uFogCol: U.uFogCol });
+      }`, { tScene: { value: null }, tV: { value: null }, uHalf: { value: new THREE.Vector2() }, uLife: { value: this.life }, uGlow: { value: 0 }, uAll: { value: 0 }, uCave: { value: 0 }, uPlayer: U.uPlayer, uFogK: { value: 1 }, uShaftK: { value: 1 }, uCloud: U.uCloud, uFlash: U.uFlash, uFogCol: U.uFogCol });
     this.mDown = mk(/* glsl */`varying vec2 vUv; uniform sampler2D tA; uniform vec2 uPx; uniform float uFirst;
       void main(){ vec3 c = texture2D(tA,vUv).rgb*4.; c += texture2D(tA,vUv+uPx).rgb+texture2D(tA,vUv-uPx).rgb+texture2D(tA,vUv+vec2(uPx.x,-uPx.y)).rgb+texture2D(tA,vUv+vec2(-uPx.x,uPx.y)).rgb; c/=8.;
         if(uFirst>.5){ c = min(c, vec3(8.)); float l = max(c.r,max(c.g,c.b)); c *= smoothstep(.55,1.6,l); } gl_FragColor = vec4(c,1.); }`, { tA: { value: null }, uPx: { value: new THREE.Vector2() }, uFirst: { value: 0 } });

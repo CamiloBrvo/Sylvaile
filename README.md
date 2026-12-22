@@ -23,6 +23,7 @@ Vole librement, pose-toi où tu veux, et réveille douze grandes fleurs pour ram
 - **Une météo changeante** : éclaircie, brume, pluie, orage et neige
 - **De quoi s'orienter** : colonnes de lumière, traînée de pollen, et une carte à la souris (zoom, déplacement, clic pour se faire guider)
 - **Une forêt qui se réveille** : chaque fleur ouverte rend ses couleurs à la zone qui l'entoure
+- **Un secret** : la vieille stèle gravée attend qu'un papillon s'y pose
 - **Ambiance générée en direct** : rayons de soleil, brume, vent, cascade, musique et chants d'oiseaux
 
 ## Jouer
@@ -86,3 +87,4 @@ Le jeu tourne dans le navigateur avec [Three.js](https://threejs.org) et des sha
 | `npm test` | Joue une partie complète automatiquement (serveur de développement lancé, Chrome requis) |
 | `npm run test:weather` | Vérifie toutes les météos |
 | `npm run test:corners` | Coince le papillon dans les angles et vérifie que rien ne traverse les murs |
+| `npm run test:secret` | Vérifie le secret de la forêt, de bout en bout |

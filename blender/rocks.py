@@ -1089,6 +1089,15 @@ LAY = np.cumsum([-1.6, 1.15, .85, 1.35, .60, 1.05, 1.45, .55, .95, 1.25, .70, 1.
 LREC = np.array([0, -.10, .16, -.12, .30, -.06, .10, .38, -.16, .12, .34, -.04, .15, .1, .1])          # >0 = soft, recessed bed
 
 
+ARCH_W, ARCH_Z0, ARCH_Z1 = 1.15, -.55, 1.35                              # half width, sill, spring line (cliff_b space); cave.py uses the same
+
+
+def arch(x, z, grow=0.):
+    """signed distance to the doorway outline, negative inside"""
+    d = np.where(z > ARCH_Z1, np.hypot(x, z - ARCH_Z1) - ARCH_W, np.maximum(np.abs(x) - ARCH_W, ARCH_Z0 - z))
+    return d - grow
+
+
 def cliff(name, seed, notch=False):
     r = np.random.default_rng(seed)
     e = np.random.default_rng(99)                                       # the end columns are common to both cliffs
@@ -1181,6 +1190,8 @@ def cliff(name, seed, notch=False):
         v.d = np.maximum(v.d, np.where((np.abs(x) < 1.62) & (z > 4.9), -1.70 - y + .004 * v.noise(2., 9), -9)).astype(F4)
     v.d = np.maximum(v.d, np.maximum(np.abs(x) - 7.30, (np.abs(x) - 6.98) * .8 + (yf - y) * .55)).astype(F4)       # ends taper behind the neighbour
     v.d = np.maximum(v.d, y - 1.55)
+    if notch:                                                            # doorway of the hidden cave, behind the waterfall
+        v.d = np.maximum(v.d, -arch(x + .03 * v.noise(1.3, 71), z + .03 * v.noise(1.3, 72))).astype(F4)
     base_plane(v, -.95)
     finish(name, v, seed % 7, tile=TILE_CLIFF, sharp=36, vols=ao_volumes(v, r=(.10, .32, 1.1)),
            col=dict(bands=.20, streaks=.24, tintk=.15, warm=.06))

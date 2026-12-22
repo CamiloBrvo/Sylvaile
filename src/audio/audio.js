@@ -618,6 +618,32 @@ export function createAudio({ context = null } = {}) {
       for (let i = 0; i < 9; i++) swish(t + 0.05 + i * 0.055, { from: 900, to: 380, dur: 0.045, level: 0.13 * (1 - i / 10) });
       kalimba(57, t + 0.02, 0.05, 0, n.sfx); kalimba(52, t + 0.13, 0.04, 0, n.sfx);
     },
+    // the stele wakes: glassy notes climbing over a slow low chord
+    runes(t) {
+      [38, 45, 50, 57].forEach((m, i) => padShot(m, t + i * 0.2, 0.05));
+      [62, 69, 71, 76, 78, 81, 83, 88, 90].forEach((m, i) => { kalimba(m, t + 0.25 + i * 0.24, 0.05 + i * 0.004, Math.sin(i * 1.7) * 0.6, n.sfx); if (i % 2) harp(m - 12, t + 0.3 + i * 0.24, 0.05, 0, n.sfx); });
+      swish(t + 2.5, { from: 300, to: 3600, dur: 1.6, level: 0.09 });
+      [57, 64, 69].forEach((m) => padShot(m, t + 2.9, 0.05));
+    },
+    // the stone door sinks: a long grinding rumble and a dull stop
+    rumble(t) {
+      const env = gain(0, n.sfx), lp = filter('lowpass', 210, 0.8, env), s = ctx.createBufferSource(); env.connect(n.sfxSend); s.buffer = n.brown; s.loop = true; s.connect(lp);
+      const stop = envelope(env.gain, t, 0.42, 0.35, 2.3, 0.6); s.start(t, Math.random() * 3); s.stop(stop); release(s, lp, env);
+      for (let i = 0; i < 16; i++) swish(t + 0.1 + i * 0.17 + rand(0, 0.06), { from: rand(500, 900), to: rand(180, 320), dur: 0.12, level: rand(0.03, 0.08), q: 1.4 });
+      const thud = gain(0, n.sfx), end = envelope(thud.gain, t + 2.95, 0.32, 0.008, 0.02, 0.5), o = osc('sine', 84, t + 2.95, end, thud); thud.connect(n.sfxSend); o.frequency.exponentialRampToValueAtTime(38, t + 3.3); release(o, thud);
+      [62, 69, 74, 78].forEach((m, i) => harp(m, t + 3.1 + i * 0.13, 0.08, -0.3 + i * 0.2, n.sfx));
+    },
+    // the sanctuary: the light climbs the tree, wings take off, then the great butterfly opens
+    sanctuary(t) {
+      [38, 50, 57, 62].forEach((m, i) => padShot(m, t + i * 0.15, 0.05));
+      for (let i = 0; i < 18; i++) kalimba(SCALE[Math.min(SCALE.length - 1, Math.floor(i / 2))] + (i % 2 ? 7 : 0), t + 0.3 + i * 0.19, 0.03 + i * 0.0015, Math.sin(i) * 0.7, n.sfx);
+      for (let i = 0; i < 26; i++) swish(t + 1.2 + i * 0.14 + rand(0, 0.05), { from: rand(500, 900), to: rand(250, 420), dur: 0.07, level: 0.05 * Math.sin((i + 1) / 27 * Math.PI) + 0.01, type: 'lowpass' });
+      [[43, 59, 66, 74], [45, 61, 69, 76]].forEach((c, k) => c.forEach((m, i) => { padShot(m, t + 4 + k * 1.9, 0.035); harp(m, t + 4 + k * 1.9 + i * 0.1, 0.06, -0.4 + i * 0.25, n.sfx); }));
+      [38, 50, 57, 62, 66, 69].forEach((m) => padShot(m, t + 8.1, 0.05));
+      [62, 66, 69, 74, 78, 81, 86, 90, 93].forEach((m, i) => harp(m, t + 8.1 + i * 0.07, 0.085, -0.6 + i * 0.15, n.sfx));
+      for (let i = 0; i < 12; i++) kalimba(pick(SCALE) + 12, t + 9 + i * 0.36, 0.03, rand(-0.8, 0.8), n.sfx);
+      swish(t + 12.6, { from: 900, to: 3800, dur: 1.5, level: 0.05 });
+    },
     // unfolding a page: two dry rustles
     map(t) {
       swish(t, { from: 1700, to: 3800, dur: 0.16, level: 0.14, q: 0.6 });

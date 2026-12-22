@@ -10,5 +10,6 @@ docs/refs
 docs/renders
 # 77 MB, rebuilt by blender/cabin.py
 blender/cabin.blend
+blender/cave.blend
 # height caches, rebuilt by the scripts
 *.npy

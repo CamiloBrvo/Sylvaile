@@ -57,7 +57,7 @@ export class Flight {
     const T = this.turn; if (T) { const st = Math.min(T.left, Math.max(T.left * 4.5, .5) * dt); this.yaw += T.s * st; T.left -= st; if (T.left > .01) this.pitch = damp(this.pitch, -.05, 3, dt); d.set(Math.sin(this.yaw + T.s * T.left) * Math.cos(this.pitch), Math.sin(this.pitch), Math.cos(this.yaw + T.s * T.left) * Math.cos(this.pitch)); right.set(-Math.cos(this.yaw), 0, Math.sin(this.yaw)); }
     if (this.mode === 'fly') {
       this.coyote = Math.max(0, (this.coyote || 0) - dt);
-      const inside = this.indoor = W.inside(this.pos), boost = k.boost && (k.fwd || T && T.left < .3) && !inside, sp = inside ? 3.6 : boost ? 12.5 : 6.8, wish = V();
+      const cave = W.inCave(this.pos), inside = this.indoor = cave || W.inside(this.pos), boost = k.boost && (k.fwd || T && T.left < .3) && !inside, sp = cave ? 4.6 : inside ? 3.6 : boost ? 12.5 : 6.8, wish = V();
       if (k.fwd || T) wish.addScaledVector(d, sp);
       if (k.fwd && !k.left && !k.right) { const a = W.doorAssist?.(this.pos, d); if (a) wish.add(a); }
       wish.addScaledVector(right, (k.right - k.left) * (T && T.left > .3 ? 0 : k.fwd || T ? 3 : 4)); wish.y += (k.up - k.down) * 4.4;
@@ -68,7 +68,7 @@ export class Flight {
       // soft world limits
       const r = Math.hypot(this.pos.x, this.pos.z), lim = smoothstep(r, W.layout.radius - 8, W.layout.radius + 2); if (lim > 0) { const rad = V().set(this.pos.x / r, 0, this.pos.z / r), o = wish.dot(rad); if (o > 0) wish.addScaledVector(rad, -o * lim); wish.addScaledVector(rad, -lim * 2); }
       const g = W.sample(this.pos.x, this.pos.z), ceil = smoothstep(this.pos.y - g, 20, 26); if (wish.y > 0) wish.y *= 1 - ceil; wish.y -= ceil * 1.2;
-      const wl = W.water.at(this.pos.x, this.pos.z); if (wl > -90 && this.pos.y < wl + .35) { this.pos.y = damp(this.pos.y, wl + .4, 10, dt); this.vel.y = Math.max(this.vel.y, .3); }
+      const wl = cave ? W.cave.pond(this.pos) : W.water.at(this.pos.x, this.pos.z); if (wl > -90 && this.pos.y < wl + .35) { this.pos.y = damp(this.pos.y, wl + .4, 10, dt); this.vel.y = Math.max(this.vel.y, .3); }
       const acc = k.fwd || T || k.up || k.down ? 3.2 : 2.0; this.vel.x = damp(this.vel.x, wish.x, acc, dt); this.vel.y = damp(this.vel.y, wish.y, acc, dt); this.vel.z = damp(this.vel.z, wish.z, acc, dt);
       const n = Math.ceil(this.vel.length() * dt / .15) || 1; for (let i = 0; i < n; i++) this.step(dt / n);
       const hs = Math.hypot(this.vel.x, this.vel.z), wantYaw = hs > 1.2 ? Math.atan2(this.vel.x, this.vel.z) : this.yaw; let dy = Math.atan2(Math.sin(wantYaw - this.bodyYaw), Math.cos(wantYaw - this.bodyYaw));

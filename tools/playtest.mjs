@@ -22,6 +22,7 @@ for (const n of ['tree_giant_a', 'tree_giant_b', 'tree_giant_c', 'tree_mid_a', '
   await p.waitForTimeout(120); await p.keyboard.press('KeyE'); await p.waitForFunction(() => __papillon.fly.landed, null, { timeout: 2500 }).catch(() => {});
   const q = await G(() => { const f = __papillon.fly, h = __papillon.W.closest(f.pos, 1); return { l: f.landed, d: h?.distance, k: f.surface?.kind }; }); ok('land on ' + n, q.l && q.k > 0 && Math.abs(q.d - .1) < .06, `gap ${q.d?.toFixed(3)}`);
   if (/giant_a|boulder_a|pine/.test(n)) { await p.waitForTimeout(900); await shot('land_' + n); const w = await pos(); await p.keyboard.down('KeyW'); await p.waitForTimeout(700); await p.keyboard.up('KeyW'); const z = await G(() => { const f = __papillon.fly; return { m: f.landed, d: __papillon.W.closest(f.pos, 1)?.distance }; }); ok('  crawl on it', z.m && D(w, await pos()) > .15 && z.d < .2, D(w, await pos()).toFixed(2) + 'm'); }
+  if (n === 'stele_a') { await p.waitForTimeout(300); ok('  the stele starts its secret', await G(() => __papillon.W.cave.cine?.id === 'open')); await p.keyboard.press('KeyE'); await p.waitForFunction(() => !__papillon.W.cave.cine, null, { timeout: 2000 }).catch(() => {}); }   // full story: tools/secrettest.mjs
   await p.keyboard.press('KeyE'); await p.waitForTimeout(150); if (await G(() => __papillon.fly.landed)) ok('  take off', false);
 }
 // crash test: full speed into things for a while, must never tunnel through the ground
