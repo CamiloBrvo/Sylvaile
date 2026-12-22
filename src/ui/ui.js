@@ -112,6 +112,7 @@ export function createUI({ root, butterflies = [], settings = {} }) {
         <p class="latin" lang="la"></p>
         <p class="note"></p>
       </div>
+      <div class="specimen-dots" aria-hidden="true">${butterflies.map(() => '<i></i>').join('')}</div>
     </div>
   </section>
 
@@ -248,6 +249,7 @@ export function createUI({ root, butterflies = [], settings = {} }) {
     $('.specimen-name').textContent = b.name;
     $('.latin').textContent = b.latin;
     $('.note').textContent = b.note;
+    $$('.specimen-dots i').forEach((d, i) => d.classList.toggle('on', i === selected));
   }
   function choose(step) {
     if (butterflies.length < 2) return;

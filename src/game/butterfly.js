@@ -3,6 +3,12 @@ import * as THREE from 'three';
 import { patch } from '../world/materials.js';
 const damp = THREE.MathUtils.damp, lerp = THREE.MathUtils.lerp;
 
+// Structural blue: only the blue scales shine, shifting from violet at grazing angles to turquoise face-on.
+const IRIDESCENCE = 'float irF = abs(dot(normal, normalize(vViewPosition))), irB = smoothstep(.06,.30,diffuseColor.b-diffuseColor.r); outgoingLight += irB*mix(vec3(.10,.05,.55), vec3(.02,.42,.62), irF*irF)*(.15+.85*diffuseColor.b)*.60;';
+
+// Pale wings would burn out in full sun and lose their markings: hold their albedo down.
+const TONE = { brimstone: .50, apollo: .46, machaon: .62, morpho: .72, peacock: .82 };
+
 export class Butterfly {
   constructor(gltf, scale = 1) {
     this.root = new THREE.Group(); this.inner = new THREE.Group(); this.root.add(this.inner);
@@ -11,8 +17,10 @@ export class Butterfly {
     const m = src.clone(true); m.scale.setScalar(scale); this.inner.add(m);
     m.traverse(o => { if (!o.isMesh) return; const s = o.material, wing = s.name.startsWith('wing');
       if (s.map) s.map.anisotropy = 12;
+      const tone = TONE[s.name.slice(5)];
       const mat = wing ? new THREE.MeshLambertMaterial({ map: s.map, vertexColors: s.vertexColors, side: THREE.DoubleSide, color: s.color }) : new THREE.MeshStandardMaterial({ map: s.map, vertexColors: s.vertexColors, side: s.side, color: s.color, roughness: s.roughness ?? .7, normalMap: s.normalMap });
-      o.material = patch(mat, wing ? { leaf: .75, snow: 0, uniforms: { uBend: this.bend }, key: 'wing', vertexPars: 'uniform float uBend;', vertex: 'transformed.y += uBend*(transformed.x*transformed.x*1.6 + max(0.,-transformed.z)*abs(transformed.x)*.9);', emissive: 'outgoingLight += diffuseColor.rgb*.10;' } : { key: 'body', snow: 0, emissive: 'outgoingLight += diffuseColor.rgb*.05;' });
+      if (wing && tone) mat.color.multiplyScalar(tone);
+      o.material = patch(mat, wing ? { leaf: .75, snow: 0, uniforms: { uBend: this.bend }, key: s.name.includes('morpho') ? 'wing_iris' : 'wing', vertexPars: 'uniform float uBend;', vertex: 'transformed.y += uBend*(transformed.x*transformed.x*1.6 + max(0.,-transformed.z)*abs(transformed.x)*.9);', emissive: 'outgoingLight += diffuseColor.rgb*.10;' + (s.name.includes('morpho') ? IRIDESCENCE : '') } : { key: 'body', snow: 0, emissive: 'outgoingLight += diffuseColor.rgb*.05;' });
       o.castShadow = false; o.receiveShadow = true; });
     const g = n => m.getObjectByName(n); this.w = { fl: g('wing_fl'), fr: g('wing_fr'), hl: g('wing_hl'), hr: g('wing_hr') }; this.ant = [g('antenna_l'), g('antenna_r')]; this.legs = g('legs'); this.body = g('body');
   }

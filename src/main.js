@@ -15,7 +15,12 @@ const Q = new URLSearchParams(location.search), { damp, lerp, clamp, smoothstep 
 const SPECIES = [
   { id: 'monarch', name: 'Monarque', latin: 'Danaus plexippus', note: 'Grand voyageur aux ailes de vitrail orangé.' },
   { id: 'admiral', name: 'Grand Sylvain', latin: 'Limenitis populi', note: 'Prince discret des lisières et des peupliers.' },
-  { id: 'skipper', name: 'Échiquier', latin: 'Carterocephalus palaemon', note: 'Petit damier doré des clairières humides.' }];
+  { id: 'skipper', name: 'Échiquier', latin: 'Carterocephalus palaemon', note: 'Petit damier doré des clairières humides.' },
+  { id: 'peacock', name: 'Paon-du-jour', latin: 'Aglais io', note: 'Quatre grands yeux pour tenir les oiseaux à distance.' },
+  { id: 'machaon', name: 'Machaon', latin: 'Papilio machaon', note: 'Voilier jaune et noir, à longues queues.' },
+  { id: 'morpho', name: 'Morpho bleu', latin: 'Morpho menelaus', note: 'Un éclat de ciel, brun dès qu’il ferme les ailes.' },
+  { id: 'brimstone', name: 'Citron', latin: 'Gonepteryx rhamni', note: 'Ailes fermées, on le prend pour une feuille.' },
+  { id: 'apollo', name: 'Apollon', latin: 'Parnassius apollo', note: 'Blanc des montagnes, marqué de soleils rouges.' }];
 const saved = (() => { try { return JSON.parse(localStorage.getItem('papillon') || '{}'); } catch { return {}; } })();
 const settings = { master: .8, music: .6, sfx: .8, sensitivity: 1, invertY: false, quality: 'auto', weather: 'auto', ...saved.settings };
 const save = () => { try { localStorage.setItem('papillon', JSON.stringify({ settings, species, autoTier })); } catch { /* private mode */ } };

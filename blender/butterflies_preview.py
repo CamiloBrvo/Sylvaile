@@ -5,7 +5,7 @@ from mathutils import Vector
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 args = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []
 kv = dict(a.split('=') for a in args if '=' in a)
-names = [a for a in args if '=' not in a] or ['monarch', 'admiral', 'skipper']
+names = [a for a in args if '=' not in a] or ['monarch', 'admiral', 'skipper', 'peacock', 'machaon', 'morpho', 'brimstone', 'apollo']
 # view: camera pos (blender), target, lens, (fore angle, hind angle) degrees
 V = dict(top=((0, .0, 1.5), (0, .03, 0), 70, (0, 0)),
          back=((0.0, 1.05, .55), (0, 0, .0), 60, (18, 12)),

@@ -1,5 +1,5 @@
-"""Hero butterflies: monarch / admiral / skipper  ->  public/models/<name>.glb + blender/<name>.blend
-Run: Blender -b --factory-startup -P blender/butterflies.py [-- monarch admiral skipper]
+"""Hero butterflies: monarch, admiral, skipper, peacock, machaon, morpho, brimstone, apollo  ->  public/models/<name>.glb + blender/<name>.blend
+Run: Blender -b --factory-startup -P blender/butterflies.py [-- names]
 Previews: blender/butterflies_preview.py
 
 Working space ("wing units"): x = lateral outward, y = forward, z = up, half wingspan = 1.
@@ -507,6 +507,219 @@ SPEC['skipper'] = dict(
         hair=dict(n=2050, len=.070, w=.0052, head=.27, wing=.14)))
 
 
+# ================================================================== SPECIES : second set
+def flat(X, h): return np.broadcast_to(rgb(h), X.shape + (3,))
+
+
+def margin_cells(W, F):
+    """in_m: 1 along the outer margin; frac: position across the marginal cell; bow: 0 at veins .. 1 mid-cell"""
+    s = F['s']; frac = np.zeros_like(F['X'])
+    in_m = sstep(W.tips[0] - 45, W.tips[0] - 8, s) * (1 - sstep(W.tips[-1] + 4, W.tips[-1] + 30, s))
+    for a, b in W.cells():
+        m = (s >= a) & (s < b); frac[m] = ((s - a) / max(b - a, 1))[m]
+    return in_m, np.sin(np.pi * np.clip(frac, 0, 1))
+
+
+def ocellus(img, F, c, rings, jit, k=1.):
+    """nested discs, outermost first: (radius, colour, dx, dy, squash)"""
+    for R, col, dx, dy, sq in rings:
+        d = R - np.hypot(F['X'] - c[0] - dx, (F['Y'] - c[1] - dy) * sq) + jit + .004 * vnoise(F['X'], F['Y'], 30, 91)
+        img = mix(img, rgb(col), AA(F, d, 4) * k)
+    return img
+
+
+def powder(F, lo, hi, seed, f=9):
+    """broken, dusty coverage made of single wing scales"""
+    return sstep(lo, hi, .55 * vnoise(F['X'], F['Y'], f, seed) + .75 * (F['scale2'] - .5))
+
+
+def paint_peacock(W, F, fore, under):
+    X, Y, r, e = F['X'], F['Y'], F['r'], F['edge']; jit = .0016 * F['scale']
+    dv = smin_all(vein_d(F, .0030, .0026), .003); in_m, bow = margin_cells(W, F)
+    if under:       # bark-like: nearly black, crossed by fine wavy lines
+        img = mix(flat(X, '1b1512'), rgb('3a2d25'), .5 + .5 * fbm(X, Y, 6, 101))
+        wave = np.sin(r * 150 + 5 * vnoise(X, Y, 9, 102) + 3 * vnoise(X, Y, 26, 103))
+        img = mix(img, rgb('0c0908'), .75 * sstep(.1, .8, wave)); img = mix(img, rgb('6d5a48'), .35 * sstep(.85, 1, -wave) * powder(F, -.3, .3, 104))
+        img = mix(img, rgb('0a0807'), .8 * AA(F, .012 - np.abs(r - .52 - .03 * vnoise(X, Y, 10, 105)), 6))
+        img = mix(img, rgb('75614c'), .55 * in_m * sstep(.075, .03, e) * powder(F, -.4, .3, 106))
+        return finish(img, F, .10), dv
+    img = mix(flat(X, '9c2a14'), rgb('c2421d'), .5 + .5 * fbm(X, Y, 4, 107))
+    img = mix(img, rgb('5b2a18'), .8 * sstep(.30, .03, r)); img = mix(img, rgb('6e1d0e'), .5 * AA(F, -dv, 5))
+    band = .050 + .010 * vnoise(X, Y, 12, 108)
+    img = mix(img, rgb('2a1c17'), in_m * AA(F, band + .016 - e, 16)); img = mix(img, rgb('6b594c'), .85 * in_m * AA(F, band - .006 - e, 8) * (.6 + .4 * F['scale2']))
+    if fore:
+        costa = np.where(Y > .3 * X + .06, .034 - e, -1)
+        img = mix(img, rgb('2b1b14'), AA(F, costa, 6)); img = mix(img, rgb('c79a55'), .8 * AA(F, costa - .012, 4) * powder(F, -.2, .2, 109, 24))
+        for c, a, b, col in (((.330, .262), .062, .058, '15100e'), ((.445, .338), .055, .050, 'e6b75e'), ((.560, .405), .066, .056, '15100e')):
+            img = mix(img, rgb(col), AA(F, ellipse(F, c, a, b, .60, 2.6) + jit + .006 * vnoise(X, Y, 28, 110), 4))
+        c = (.765, .425)
+        img = ocellus(img, F, c, [(.128, '15100e', -.010, .004, 1.05), (.112, 'efcf82', -.012, .004, 1.05), (.094, '7c1f14', .006, 0, 1.05), (.070, '14101a', .012, -.004, 1.1)], jit)
+        d = .088 - np.hypot(X - c[0] - .030, Y - c[1])
+        img = mix(img, rgb('6f86d8'), .95 * AA(F, d, 8) * powder(F, -.05, .30, 111, 12) * sstep(-.02, .04, X - c[0]))
+        for p, q in (((.800, .278), .016), ((.795, .205), .015), ((.785, .130), .012)): img = mix(img, rgb('dfe6ff'), AA(F, ellipse(F, p, q, q * .8, 0) + jit, 3))
+    else:
+        c = (.535, -.190)
+        img = mix(img, rgb('54402f'), .75 * sstep(.45, .12, r) * powder(F, -.5, .2, 112))
+        img = ocellus(img, F, c, [(.142, '3a1810', 0, 0, 1.), (.128, 'cbb898', 0, 0, 1.), (.100, '100c12', .004, 0, 1.)], jit)
+        for dx, dy, q in ((.012, .012, .066), (.004, -.030, .050)):
+            img = mix(img, rgb('5b7de6'), AA(F, q - np.hypot(X - c[0] - dx, Y - c[1] - dy) + jit, 16) * powder(F, -.30, .22, 113, 9))
+    return finish(img, F, .09), dv
+
+
+def paint_machaon(W, F, fore, under):
+    X, Y, r, e = F['X'], F['Y'], F['r'], F['edge']; jit = .0012 * F['scale']
+    dv = smin_all(vein_d(F, .0050 if not under else .0036, .0075 if not under else .0045), .004); in_m, bow = margin_cells(W, F)
+    img = mix(flat(X, 'f2cf3e' if not under else 'f4dd7c'), rgb('fbe88a'), .45 + .45 * fbm(X, Y, 5, 121))
+    blk = mix(flat(X, '14110f'), rgb('2a241c'), .5 + .5 * fbm(X, Y, 16, 122))
+    base = .275 - r + .02 * vnoise(X, Y, 14, 123) if fore else .10 - r
+    img = mix(img, blk, AA(F, base, 10)); img = mix(img, rgb('d8bd4e'), .55 * AA(F, base, 10) * powder(F, .05, .5, 124, 20))
+    img = mix(img, blk, AA(F, -dv + jit, 3))
+    if fore:
+        for c, a, b in (((.392, .285), .070, .026), ((.535, .378), .072, .024)): img = mix(img, blk, AA(F, ellipse(F, c, b, a, .52, 3.) + jit, 3))
+        img = mix(img, blk, AA(F, ellipse(F, (.735, .470), .018, .050, .5) + jit, 3))
+        img = mix(img, blk, AA(F, np.where(Y > .3 * X + .06, .016 - e, -1), 4))
+    wide = .118 if fore else .172
+    inner = wide - .020 * bow - e
+    img = mix(img, blk, in_m * AA(F, inner + jit, 4) * (.94 if not under else .80))
+    if fore: img = mix(img, rgb('d9c04c'), .5 * in_m * AA(F, .018 - np.abs(e - .086), 8) * powder(F, -.1, .35, 125, 16))
+    else: img = mix(img, rgb('4f8fe0'), in_m * AA(F, .030 * np.sqrt(bow) - np.abs(e - .112), 8) * AA(F, dv - .006, 6) * powder(F, -.45, .1, 126, 12))
+    size = .017 if fore else .023       # yellow lunules, one per cell
+    lun = np.minimum(size * np.clip(bow * 1.6 - .5, 0, 1) - np.abs(e - (.034 if fore else .038) - .010 * bow), dv - .003)
+    if not fore: lun = np.where(np.hypot(X - .05, Y + .03) > .86, -1, lun)       # the tails stay black
+    img = mix(img, rgb('f7dc5a'), in_m * AA(F, lun + jit, 3))
+    if not fore:
+        img = ocellus(img, F, (.262, -.590), [(.066, '14110f', 0, .010, 1.), (.052, '5a86d8', 0, .014, 1.), (.045, 'd5401a', 0, -.002, 1.)], jit)
+        if under:
+            for c in ((.50, -.27), (.47, -.385)): img = mix(img, rgb('dc8433'), .8 * AA(F, ellipse(F, c, .034, .022, -.7) + jit, 10))
+    return finish(img, F, .08), dv
+
+
+def paint_morpho(W, F, fore, under):
+    X, Y, r, e = F['X'], F['Y'], F['r'], F['edge']; jit = .0014 * F['scale']
+    dv = smin_all(vein_d(F, .0026, .0030), .003); in_m, bow = margin_cells(W, F)
+    if under:
+        img = mix(flat(X, '5d4028'), rgb('8a6440'), .5 + .5 * fbm(X, Y, 5, 131)); img = mix(img, rgb('3c2919'), .7 * AA(F, -dv + .001, 5))
+        for R0, w, col in ((.30, .012, 'cdb085'), (.52, .010, 'cdb085'), (.335, .006, '35220f')): img = mix(img, rgb(col), .6 * AA(F, w - np.abs(r - R0 - .035 * vnoise(X, Y, 8, 132)), 8))
+        img = mix(img, rgb('c9ab80'), .75 * in_m * AA(F, .006 - np.abs(e - .050), 5)); img = mix(img, rgb('a98a62'), .65 * in_m * AA(F, .005 - np.abs(e - .026), 5))
+        spots = [((.700, .395), .050), ((.715, .175), .056), ((.665, .055), .048)] if fore else [((.560, -.150), .060), ((.520, -.390), .056), ((.435, -.510), .052), ((.330, -.560), .042)]
+        for c, R in spots: img = ocellus(img, F, c, [(R, 'e2c88e', 0, 0, 1), (R * .84, '1c120c', 0, 0, 1), (R * .50, '8a3f1c', 0, 0, 1), (R * .30, '14100e', 0, 0, 1), (R * .16, 'f4f6ff', -R * .1, R * .12, 1)], jit)
+        return finish(img, F, .09), dv
+    sheen = .5 + .5 * fbm(F['th'] * 5, r * 2, 3, 133)
+    img = mix(flat(X, '0b46c4'), rgb('2f9dff'), .25 + .65 * sheen * sstep(.05, .45, r)); img = mix(img, rgb('7fd0ff'), .30 * sstep(.35, .62, r) * sstep(.95, .70, r) * F['scale2'])
+    img = mix(img, rgb('08276e'), .75 * sstep(.20, .03, r)); img = mix(img, rgb('0a2f8c'), .65 * AA(F, -dv + .001, 5))
+    band = (.060 if fore else .052) + .012 * vnoise(X, Y, 10, 134) - .012 * bow
+    if fore: band = band + .150 * sstep(.62, .98, X * .80 + Y * .62)
+    blk = mix(flat(X, '0b0a0f'), rgb('1a1820'), F['scale2'])
+    img = mix(img, blk, in_m * AA(F, band - e + jit, 9))
+    if fore: img = mix(img, blk, AA(F, np.where(Y > .3 * X + .06, .020 + .03 * sstep(.4, .9, X) - e, -1) + jit, 6))
+    dots = edge_dots(W, F, None, [(.024, .0085, (.5,))], 31 + fore) + jit
+    img = mix(img, rgb('e8f2ff'), .9 * AA(F, dots, 3))
+    if fore:
+        for c, q in (((.800, .455), .017), ((.848, .385), .013)): img = mix(img, rgb('f2f7ff'), AA(F, ellipse(F, c, q, q * .75, .4) + jit, 3))
+    return finish(img, F, .10), dv
+
+
+def paint_brimstone(W, F, fore, under):
+    X, Y, r, e = F['X'], F['Y'], F['r'], F['edge']; jit = .001 * F['scale']
+    dv = smin_all(vein_d(F, .0030, .0022), .003); in_m, bow = margin_cells(W, F)
+    a, b = ('eedf2c', 'fbf27a') if not under else ('cfd86e', 'e9edab')
+    img = mix(flat(X, a), rgb(b), .45 + .45 * fbm(F['th'] * 6, r * 2, 4, 141)); img = mix(img, rgb('b9c636'), (.50 if not under else .35) * sstep(.34, .02, r))
+    img = mix(img, rgb('c5bd2a' if not under else 'aab860'), .55 * AA(F, -dv + .001, 6))
+    img = mix(img, rgb('d9e36a' if not under else 'c3cf7c'), .40 * in_m * sstep(.11, .0, e))
+    img = mix(img, rgb('b2622a'), .85 * AA(F, .0045 - e, 4) * np.maximum(in_m * powder(F, -.5, .2, 142, 18), .5 * (Y > .3 * X + .06) * fore))
+    c = (.555, .330) if fore else (.385, -.205)
+    img = ocellus(img, F, c, [(.026, 'f0b23a', 0, 0, 1), (.017, 'e2701c' if not under else 'a4562c', 0, 0, 1)], jit)
+    return finish(img, F, .07), dv
+
+
+def paint_apollo(W, F, fore, under):
+    X, Y, r, e = F['X'], F['Y'], F['r'], F['edge']; jit = .0018 * F['scale']
+    dv = smin_all(vein_d(F, .0028, .0024), .003); in_m, bow = margin_cells(W, F)
+    img = mix(flat(X, 'e9e6d8'), rgb('fbfaf2'), .5 + .5 * fbm(X, Y, 5, 151))
+    img = mix(img, rgb('8d8a80'), .55 * AA(F, -dv + .001, 5)); img = mix(img, rgb('57534c'), .75 * sstep(.24, .03, r) * powder(F, -.6, .15, 152, 16))
+    img = mix(img, rgb('9a9a94'), .80 * in_m * AA(F, (.072 if fore else .040) - e, 14) * (.7 + .3 * F['scale2']))
+    img = mix(img, rgb('8b8a84'), .55 * in_m * AA(F, .013 - np.abs(e - .130 + .018 * bow), 12) * powder(F, -.5, .2, 153, 14))
+    img = mix(img, rgb('eceadf'), .75 * in_m * AA(F, .010 * bow - np.abs(e - .088), 8) * fore)
+    k = lambda c, a, b, an=.5: AA(F, ellipse(F, c, a, b, an, 2.3) + jit + .005 * vnoise(X, Y, 26, 154), 5)
+    if fore:
+        for c, a, b in (((.335, .245), .036, .044), ((.520, .345), .032, .052), ((.680, .430), .026, .034), ((.715, .345), .022, .026), ((.560, .030), .034, .034)): img = mix(img, rgb('16141a'), k(c, a, b))
+    else:
+        img = mix(img, rgb('2a272a'), .85 * sstep(.10, .02, np.abs(F['th'] + 1.32) * r) * sstep(.62, .20, r) * powder(F, -.6, 0, 155, 12))
+        for c, R in (((.460, -.120), .058), ((.500, -.345), .066)):
+            img = ocellus(img, F, c, [(R, '141216', 0, 0, 1.), (R * .78, 'd32a1c', 0, 0, 1.), (R * .34, 'fbf4ea', -R * .06, R * .06, 1.)], jit)
+        for c in ((.335, -.560), (.265, -.585)): img = mix(img, rgb('16141a'), k(c, .026, .020, -.9)); img = mix(img, rgb('c8321f'), (1 if under else .3) * k(c, .014, .010, -.9))
+        if under:
+            for c in ((.150, -.095), (.215, -.170), (.140, -.200)): img = ocellus(img, F, c, [(.036, '1a171a', 0, 0, 1), (.027, 'd2402c', 0, 0, 1)], jit)
+    return finish(img, F, .07), dv
+
+
+polar = lambda R, deg: (.05 + R * math.cos(math.radians(deg)), -.03 + R * math.sin(math.radians(deg)))
+HAIR = lambda n, ln, w, head=.18, wing=.16: dict(n=n, len=ln, w=w, head=head, wing=wing)
+SPEC['peacock'] = dict(
+    paint=paint_peacock,
+    fore=Wing((.06, .075),
+              [(.045, .075), (.075, .125), (.25, .272), (.50, .437), (.73, .556), (.86, .588), (.945, .560), (.962, .480), (.893, .390), (.868, .29), (.874, .18),
+               (.868, .07), (.840, -.04), (.785, -.115), (.69, -.135), (.42, -.078), (.20, .0), (.075, .025)],
+              smooth_veins(FORE_VEINS, m1=[(.55, .395), (.75, .437), (.955, .47)], m2=[(.552, .33), (.75, .347), (.88, .335)], c1=[(.47, .208), (.65, .14), (.87, .10)],
+                           c2=[(.34, .155), (.55, .045), (.84, -.03)], a1=[(.06, .06), (.30, .04), (.55, -.045), (.77, -.12)]), FORE_MARGIN, .011),
+    hind=Wing((.05, -.03),
+              [(.035, -.03), (.09, .025), (.22, .045), (.44, .025), (.62, -.055), (.705, -.17), (.700, -.31), (.690, -.42), (.640, -.52), (.600, -.625), (.500, -.655),
+               (.385, -.700), (.250, -.690), (.170, -.56), (.115, -.35), (.062, -.13)],
+              smooth_veins(HIND_VEINS, m3=[(.365, -.28), (.485, -.45), (.605, -.625)], c1=[(.30, -.33), (.40, -.52), (.49, -.66)], c2=[(.22, -.25), (.29, -.50), (.375, -.70)]), HIND_MARGIN, .014),
+    hinge=(.052, .036), turn=dict(fore=8, hind=8), body=dict(
+        thorax=(.152, .086, .088), head=(.183, .054), eye=.035, abdomen=(-.100, -.47, .062), antenna=(.46, .0054, .0125, 0.), hair=HAIR(1650, .054, .0040)))
+SPEC['machaon'] = dict(
+    paint=paint_machaon,
+    fore=Wing((.06, .075),
+              [(.045, .075), (.08, .130), (.26, .290), (.52, .462), (.76, .588), (.90, .622), (.968, .585), (.968, .49), (.938, .36), (.905, .23), (.868, .10),
+               (.832, -.02), (.785, -.100), (.69, -.120), (.43, -.070), (.20, .0), (.075, .025)],
+              smooth_veins(FORE_VEINS), FORE_MARGIN, .005),
+    hind=Wing((.05, -.03),
+              [(.035, -.03), (.09, .025), (.22, .040), (.40, .020), (.55, -.060), (.640, -.18), (.665, -.31), (.650, -.43), polar(.775, -46), polar(.845, -50.6), polar(.93, -52.2),
+               polar(1.02, -52.8), polar(1.05, -54.5), polar(1.02, -56.2), polar(.93, -56.8), polar(.845, -58.4), polar(.765, -63), (.315, -.712), (.225, -.665), (.165, -.52), (.115, -.33), (.062, -.13)],
+              smooth_veins(HIND_VEINS, m2=[(.385, -.20), (.53, -.35), (.645, -.47)], m3=[(.365, -.28), (.475, -.45), (.56, -.68), polar(1.05, -54.5)],
+                           c1=[(.30, -.33), (.36, -.52), polar(.765, -63)], c2=[(.22, -.25), (.27, -.50), (.30, -.71)], a1=[(.05, -.04), (.12, -.25), (.17, -.48), (.215, -.655)]), HIND_MARGIN, .012),
+    hinge=(.050, .036), turn=dict(fore=8, hind=6), body=dict(
+        thorax=(.150, .082, .086), head=(.180, .052), eye=.036, abdomen=(-.100, -.50, .060), antenna=(.44, .0054, .0130, 0.), hair=HAIR(1500, .042, .0040)))
+SPEC['morpho'] = dict(
+    paint=paint_morpho,
+    fore=Wing((.06, .075),
+              [(.045, .075), (.075, .130), (.25, .290), (.50, .462), (.74, .574), (.88, .592), (.962, .545), (.965, .45), (.925, .33), (.897, .20), (.880, .08),
+               (.855, -.04), (.805, -.130), (.70, -.160), (.43, -.100), (.20, -.005), (.075, .025)],
+              smooth_veins(FORE_VEINS, c2=[(.34, .155), (.55, .035), (.85, -.05)], a1=[(.06, .06), (.30, .03), (.55, -.06), (.78, -.145)]), FORE_MARGIN, .007),
+    hind=Wing((.05, -.03),
+              [(.035, -.03), (.09, .028), (.22, .050), (.44, .032), (.63, -.055), (.735, -.18), (.765, -.34), (.735, -.50), (.660, -.63), (.540, -.725), (.395, -.770),
+               (.255, -.740), (.170, -.59), (.115, -.36), (.062, -.13)],
+              smooth_veins(HIND_VEINS, m3=[(.365, -.28), (.49, -.46), (.65, -.64)], c1=[(.30, -.33), (.405, -.54), (.53, -.73)], c2=[(.22, -.25), (.295, -.52), (.385, -.77)],
+                           a1=[(.05, -.04), (.12, -.25), (.185, -.52), (.245, -.735)]), HIND_MARGIN, .016),
+    hinge=(.046, .032), turn=dict(fore=8, hind=8), body=dict(
+        thorax=(.132, .070, .074), head=(.158, .046), eye=.034, abdomen=(-.088, -.42, .048), antenna=(.38, .0046, .0085, 0.), hair=HAIR(1350, .034, .0036)))
+SPEC['brimstone'] = dict(
+    paint=paint_brimstone,
+    fore=Wing((.06, .075),
+              [(.045, .075), (.08, .135), (.26, .315), (.52, .475), (.76, .560), (.90, .570), (.975, .560), (.985, .525), (.920, .440), (.893, .33), (.885, .20),
+               (.868, .08), (.835, -.03), (.785, -.105), (.69, -.128), (.43, -.075), (.20, .0), (.075, .025)],
+              smooth_veins(FORE_VEINS, r1=[(.45, .345), (.60, .45), (.72, .535)], r4=[(.55, .395), (.72, .480), (.88, .560)], r5=[(.70, .470), (.84, .518), (.985, .545)]), FORE_MARGIN, .003),
+    hind=Wing((.05, -.03),
+              [(.035, -.03), (.09, .025), (.22, .046), (.44, .026), (.62, -.060), (.705, -.18), (.712, -.33), (.690, -.45), (.665, -.555), (.625, -.640), (.545, -.655),
+               (.430, -.700), (.300, -.715), (.205, -.62), (.125, -.36), (.062, -.13)],
+              smooth_veins(HIND_VEINS, m3=[(.365, -.28), (.49, -.45), (.635, -.632)], c1=[(.30, -.33), (.40, -.52), (.50, -.68)], c2=[(.22, -.25), (.29, -.50), (.38, -.71)]), HIND_MARGIN, .003),
+    hinge=(.052, .036), turn=dict(fore=8, hind=8), body=dict(
+        thorax=(.150, .084, .088), head=(.180, .052), eye=.036, abdomen=(-.100, -.44, .058), antenna=(.30, .0056, .0105, 0.), hair=HAIR(1900, .060, .0040, .16, .20)))
+SPEC['apollo'] = dict(
+    paint=paint_apollo,
+    fore=Wing((.06, .075),
+              [(.045, .075), (.075, .125), (.25, .275), (.50, .440), (.73, .550), (.86, .568), (.945, .525), (.965, .43), (.945, .30), (.905, .17), (.860, .06),
+               (.810, -.04), (.745, -.110), (.655, -.128), (.42, -.070), (.20, .0), (.075, .025)],
+              FORE_VEINS, FORE_MARGIN, .002),
+    hind=Wing((.05, -.03),
+              [(.035, -.03), (.09, .025), (.22, .042), (.42, .022), (.59, -.070), (.680, -.20), (.695, -.34), (.650, -.48), (.565, -.590), (.450, -.665), (.330, -.690),
+               (.240, -.640), (.165, -.50), (.115, -.32), (.062, -.13)],
+              HIND_VEINS, HIND_MARGIN, .005),
+    hinge=(.056, .040), turn=dict(fore=7, hind=7), body=dict(
+        thorax=(.158, .096, .098), head=(.190, .056), eye=.035, abdomen=(-.105, -.54, .074), antenna=(.32, .0058, .0145, 0.), hair=HAIR(2100, .066, .0042, .17, .18)))
+
+
 # ------------------------------------------------------------------ images
 def make_image(name, arr, srgb=True):
     h, w = arr.shape[:2]
@@ -748,7 +961,17 @@ def body_texture(name, L):
         admiral=dict(skin='17110f', skin2='33241b', leg='2a1d15', leg2='8a6a4a', ant='15100f', club='0d0a0a', clubtip='6b3513', eye='4a1408', eye2='b04a1e',
                      hair=['2b1f19', '3c2c22', '1b1412', '4d392b', '241a16', '5d4735', '2f2925', '382a24']),
         skipper=dict(skin='4a2f12', skin2='8a5e24', leg='b57826', leg2='e0a850', ant='3a2410', club='c96a16', clubtip='f0932a', eye='16141f', eye2='4a4a66',
-                     hair=['b98434', 'd9a850', '7a4f1c', 'e8c67c', '94662a', '4e3214', 'c69440', 'a87630']))[name]
+                     hair=['b98434', 'd9a850', '7a4f1c', 'e8c67c', '94662a', '4e3214', 'c69440', 'a87630']),
+        peacock=dict(skin='1a120f', skin2='3a2318', leg='3a2a20', leg2='7a6450', ant='1a1310', club='100c0a', clubtip='c98a3a', eye='140f0e', eye2='54463c',
+                     hair=['4a2a1a', '63371f', '2c1c14', '7a4a2c', '3a241a', '8a5c3a', '54301e', '402619']),
+        machaon=dict(skin='17130e', skin2='3a3018', leg='1c1712', leg2='4a4028', ant='14100d', club='0e0b0a', clubtip='6a5020', eye='17130f', eye2='4c4434',
+                     hair=['2a2216', 'd8bc50', '1c1710', 'e8d27a', '3a3018', 'f0de94', 'b89a3c', '241d14']),
+        morpho=dict(skin='100d0f', skin2='241e22', leg='1a1412', leg2='4a3828', ant='14100f', club='0f0b0a', clubtip='5a3018', eye='1a100c', eye2='6a4a34',
+                     hair=['1c1618', '2a2226', '120e10', '3a2f30', '231c20', '4a3a34', '2c2428', '181214']),
+        brimstone=dict(skin='33302a', skin2='6a6654', leg='b98a72', leg2='e2bca4', ant='a8584a', club='8e4438', clubtip='c8745a', eye='2a3018', eye2='7a8450',
+                     hair=['e8e6d2', 'f6f4e6', 'c8c6ac', 'ffffff', 'd8d6be', 'eee6a0', 'e0ddc6', 'f0eeda']),
+        apollo=dict(skin='1c1a1a', skin2='4a4642', leg='c8a868', leg2='ecd8a4', ant='d8d4c8', club='161416', clubtip='2a2626', eye='161214', eye2='5a5254',
+                     hair=['8a857c', 'b8b2a6', '55504a', 'd6d0c2', '6e6962', 'e6e0d2', 'a09a8e', '7c766c']))[name]
     c = {k: (rgb(v) if isinstance(v, str) else [rgb(x) for x in v]) for k, v in PAL.items()}
 
     def grid(tile):
@@ -774,6 +997,10 @@ def body_texture(name, L):
                 a = mix(a, rgb('f0d894'), .85 * chk); a = mix(a, rgb('dcb468'), .7 * sstep(-.35, -.9, dors + .2 * fur))
             if name == 'admiral':
                 a = mix(a, rgb('7a5a3c'), .5 * sstep(.75, .98, q)); a = mix(a, rgb('8f7d68'), .75 * sstep(-.35, -.85, dors))
+            if name == 'machaon':          # yellow flanks, black back
+                a = mix(a, rgb('e6cb58'), .92 * sstep(.15, -.15, dors + .12 * fur)); a = mix(a, rgb('17130e'), .8 * sstep(.05, .02, np.abs(dors + .55)))
+            if name in ('brimstone', 'apollo'): a = mix(a, rgb('ece8a8' if name == 'brimstone' else 'c8c2b4'), .65 * sstep(.2, -.6, dors + .3 * fur)); a = mix(a, rgb('d8d2c2'), .4 * sstep(.75, .98, q))
+            if name == 'peacock': a = mix(a, rgb('6a4630'), .5 * sstep(.75, .98, q))
             if name == 'monarch':
                 a = mix(a, rgb('5a4a40'), .5 * sstep(.8, 1., q))
                 for su in (.19, .81):
@@ -871,7 +1098,7 @@ def build_body(name, sp, wmat_unused=None):
     H = B['hair']; ntot = H['n']; nh = int(ntot * H['head']); nw = int(ntot * H['wing']); na = int(ntot * .13); nt_ = ntot - nh - nw - na
     back = np.array([0, -1., 0])
     def tints(k, pal): return rng.choice(8, k, p=np.array(pal) / sum(pal))
-    PALT = dict(monarch=[4, 3, 4, 2, 3, .35, 1.2, 3], admiral=[3, 3, 2, 2.2, 2, 1, 2, 2], skipper=[4, 3.4, 1.2, 2.0, 1.6, .5, 3, 2])[name]
+    PALT = dict(monarch=[4, 3, 4, 2, 3, .35, 1.2, 3], admiral=[3, 3, 2, 2.2, 2, 1, 2, 2], skipper=[4, 3.4, 1.2, 2.0, 1.6, .5, 3, 2], machaon=[4, 1.2, 4, .8, 3, .6, 1.2, 3]).get(name, [3, 3, 2, 2, 2, 1.5, 2, 2])
     def scatter(Lt, k, v0, v1, ulo=0, uhi=1, pw=1):
         u = rng.uniform(ulo, uhi, k); v = v0 + (v1 - v0) * rng.random(k) ** pw
         return Lt.pos(u, v), Lt.nrm(u, v), u, v

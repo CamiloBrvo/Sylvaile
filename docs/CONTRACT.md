@@ -31,7 +31,7 @@ Style = stylized-realistic, hand-painted feel, strong silhouettes, rich value va
 - glTF axes: +Y up, +Z forward (= Blender -Y forward).
 
 ## Files and node names (tri budgets are maxima)
-butterflies.py -> monarch.glb, admiral.glb, skipper.glb. Each: root `butterfly` > `body` (thorax, head, eyes, abdomen, fuzz),
+butterflies.py -> monarch.glb, admiral.glb, skipper.glb, peacock.glb, machaon.glb, morpho.glb, brimstone.glb, apollo.glb. Each: root `butterfly` > `body` (thorax, head, eyes, abdomen, fuzz),
   `wing_fl` `wing_fr` `wing_hl` `wing_hr` (origin at hinge on thorax, wings modelled FLAT in the XZ plane, spread;
   L = +X in glTF), `antenna_l` `antenna_r`, `legs` (6 legs, standing pose). Feet bottom at y=-0.10, thorax centre at origin.
   Engine flaps by rotating wing nodes around local Z (glTF). ≤ 12k tris each.

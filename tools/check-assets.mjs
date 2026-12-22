@@ -54,6 +54,11 @@ const CONTRACT = {
   'monarch.glb': { nodes: { butterfly } },
   'admiral.glb': { nodes: { butterfly } },
   'skipper.glb': { nodes: { butterfly } },
+  'peacock.glb': { nodes: { butterfly } },
+  'machaon.glb': { nodes: { butterfly } },
+  'morpho.glb': { nodes: { butterfly } },
+  'brimstone.glb': { nodes: { butterfly } },
+  'apollo.glb': { nodes: { butterfly } },
   'trees.glb': {
     nodes: {
       tree_giant_a: lods(60000, 14000, 4000), tree_giant_b: lods(60000, 14000, 4000), tree_giant_c: lods(60000, 14000, 4000),

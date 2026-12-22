@@ -17,14 +17,15 @@ const kindOf = n => KINDS.findIndex(([r]) => r.test(n));
 
 export async function loadWorld(scene, renderer, onProgress, quality) {
   LITE.on = quality.lite;
-  const mgr = new THREE.LoadingManager(); mgr.onProgress = (_, a, b) => onProgress(.7 * a / Math.max(b, 24));
+  const mgr = new THREE.LoadingManager(); mgr.onProgress = (_, a, b) => onProgress(.7 * a / Math.max(b, 29));
   const gl = new GLTFLoader(mgr).setMeshoptDecoder(MeshoptDecoder), tl = new THREE.TextureLoader(mgr);
   const base = import.meta.env.BASE_URL;
   const model = n => gl.loadAsync(`${base}models/${n}.glb`).catch(e => (console.warn('[assets] missing', n, e.message), null));
   const tex = async (n, srgb) => { const t = await tl.loadAsync(`${base}textures/${n}.jpg`); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; if (srgb) t.colorSpace = THREE.SRGBColorSpace; return t; };
-  const [layout, field, terrain, trees, rocks, plants, flowersG, cabinG, monarch, admiral, skipper, ...T] = await Promise.all([
+  const kinds = ['monarch', 'admiral', 'skipper', 'peacock', 'machaon', 'morpho', 'brimstone', 'apollo'], flying = Promise.all(kinds.map(model));
+  const [layout, field, terrain, trees, rocks, plants, flowersG, cabinG, ...T] = await Promise.all([
     fetch(`${base}layout.json`).then(r => r.json()), fetch(`${base}field.bin`).then(r => r.arrayBuffer()).then(b => new Float32Array(b)),
-    model('terrain'), model('trees'), model('rocks'), model('plants'), model('flowers'), model('cabin'), model('monarch'), model('admiral'), model('skipper'),
+    model('terrain'), model('trees'), model('rocks'), model('plants'), model('flowers'), model('cabin'),
     tex('grass', 1), tex('grass_n'), tex('soil', 1), tex('soil_n'), tex('litter', 1), tex('litter_n'), tex('moss', 1), tex('moss_n')]);
   ['uGrass', 'uGrassN', 'uSoil', 'uSoilN', 'uLitter', 'uLitterN', 'uMoss', 'uMossN'].forEach((k, i) => U[k].value = T[i]);
   const N = layout.n, S = layout.size;
@@ -33,7 +34,7 @@ export async function loadWorld(scene, renderer, onProgress, quality) {
   U.uField.value = ft; U.uFieldSize.value = S;
   const sample = (x, z, c = 0) => { const u = THREE.MathUtils.clamp((x / S + .5) * (N - 1), 0, N - 1.001), v = THREE.MathUtils.clamp((z / S + .5) * (N - 1), 0, N - 1.001), i = u | 0, j = v | 0, a = u - i, b = v - j, f = (p, q) => field[(q * N + p) * 4 + c];
     return (f(i, j) * (1 - a) + f(i + 1, j) * a) * (1 - b) + (f(i, j + 1) * (1 - a) + f(i + 1, j + 1) * a) * b; };
-  const W = { layout, sample, butterflies: { monarch, admiral, skipper }, pools: [], plants };
+  const W = { layout, sample, butterflies: Object.fromEntries((await flying).map((g, i) => [kinds[i], g])), pools: [], plants };
   onProgress(.75); await tick();
 
   // ---- asset library: name -> [{geometry, material, solid}]
