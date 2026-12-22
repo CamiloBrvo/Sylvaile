@@ -8,6 +8,7 @@ export const U = {                      // uniforms shared by every material
   uField: { value: null }, uFieldSize: { value: 220 },
   uGrass: { value: null }, uGrassN: { value: null }, uSoil: { value: null }, uSoilN: { value: null }, uLitter: { value: null }, uLitterN: { value: null }, uMoss: { value: null }, uMossN: { value: null },
   uWet: { value: 0 }, uSnow: { value: 0 }, uRain: { value: 0 }, uCloud: { value: 0 }, uFlash: { value: 0 }, uFogCol: { value: new THREE.Color(.16, .22, .24) },
+  uCab: { value: new THREE.Vector4(0, 0, 1, 0) }, uCabY: { value: -999 },   // the cabin: position, rotation and floor height, always dry inside
   uOcc: { value: null },                                      // height of the first surface seen from the sky (rain and snow shelter)
 };
 export const OCC = 220;
@@ -20,7 +21,8 @@ float vnoise(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f);
   return mix(mix(h21(i),h21(i+vec2(1,0)),f.x), mix(h21(i+vec2(0,1)),h21(i+vec2(1,1)),f.x), f.y); }
 `;
 const WEATHER = /* glsl */`
-uniform sampler2D uOcc; uniform vec3 uFogCol;
+uniform sampler2D uOcc; uniform vec3 uFogCol; uniform vec4 uCab; uniform float uCabY;
+float indoors(vec3 p){ vec2 d = p.xz-uCab.xy; vec3 l = vec3(uCab.z*d.x-uCab.w*d.y, p.y-uCabY, uCab.w*d.x+uCab.z*d.y); return step(abs(l.x),5.24)*step(abs(l.z),3.99)*step(-.5,l.y)*step(l.y, 7.41-.55*abs(l.x)); }
 float exposed(vec3 p){ float e = 0.; vec2 u = vec2(p.x,-p.z)/220.+.5; for(int i=0;i<4;i++){ vec2 o = vec2(float(i&1)-.5,float(i>>1)-.5)*.008; e += smoothstep(-1.1,-.25, p.y - texture2D(uOcc,u+o).r); } return e*.25; }
 vec3 ripples(vec2 p){ vec2 g = vec2(0.); for(int l=0;l<2;l++){ vec2 q = p*(1.+float(l)*.7)+float(l)*17.3, i = floor(q), f = fract(q)-.5; float r = h21(i+float(l)*7.), t = fract(uTime*(1.1+r*.5)+r*9.); vec2 c = (vec2(h21(i+3.1),h21(i+8.7))-.5)*.4; vec2 d = f-c; float D = length(d); float w = sin((D-t*.42)*46.)*smoothstep(.07,0.,abs(D-t*.42))*(1.-t); g += d/max(D,.01)*w; } return vec3(g.x,0.,g.y)*.55; }
 `;
@@ -106,11 +108,11 @@ export function patch(mat, { wind = false, leaf = 0, snow = 1, moss = 0, terrain
     // weather on every surface: rain darkens and polishes, snow settles on what faces the sky
     const std = f.includes('#include <roughnessmap_fragment>') || terrain;
     if (snow) f = f.replace('#include <alphatest_fragment>', `#include <alphatest_fragment>
-      { float ex = uWet+uSnow > .001 ? exposed(vWPos + vec3(0.,.25,0.)) : 0.; ${terrain ? '' : `diffuseColor.rgb *= mix(1., ${leaf ? '.84' : '.62'}, uWet*mix(.45,1.,ex));`}
+      { float ex = uWet+uSnow > .001 ? exposed(vWPos + vec3(0.,.25,0.)) : 0., dry = 1.-indoors(vWPos); ${terrain ? '' : `diffuseColor.rgb *= mix(1., ${leaf ? '.84' : '.62'}, uWet*mix(.45,1.,ex)*dry);`}
         float sy = normalize(vWN).y, sn = vnoise(vWPos.xz*2.3+vWPos.y)*.6+vnoise(vWPos.xz*9.)*.4;
-        float sw = smoothstep(.0,.34, sy*.75 + sn*.85 - 1.22 + uSnow*mix(.50,.94,ex)) * uSnow * ${snow.toFixed(2)}${terrain ? '*(1.-puddle*.8)*smoothstep(-.75,-.3,vWPos.y)' : ''};
+        float sw = smoothstep(.0,.34, sy*.75 + sn*.85 - 1.22 + uSnow*mix(.50,.94,ex)) * uSnow * dry * ${snow.toFixed(2)}${terrain ? '*(1.-puddle*.8)*smoothstep(-.75,-.3,vWPos.y)' : ''};
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.60,.67,.76)*(.72+.42*sn), sw); }`);
-    if (std && !terrain && snow) f = f.replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nroughnessFactor *= mix(1., .42, uWet*.9*(1.-uSnow));');
+    if (std && !terrain && snow) f = f.replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nroughnessFactor *= mix(1., .42, uWet*.9*(1.-uSnow)*(1.-indoors(vWPos)));');
     if (color) f = f.replace('#include <alphatest_fragment>', `${color}\n#include <alphatest_fragment>`);
     f = f.replace('#include <opaque_fragment>', `${WAVE_GLOW} outgoingLight += diffuseColor.rgb*vec3(.55,.62,.85)*uFlash*(.5+.5*normalize(vWN).y);${leaf && snow ? ' outgoingLight += vec3(.10,.13,.14)*uWet*pow(clamp(1.-abs(dot(normalize(vNormal), normalize(vViewPosition))),0.,1.), 3.);' : ''}${terrain ? ' { vec3 pV = normalize(vWPos-cameraPosition), pN = normalize(vec3(0.,1.,0.) + ripples(vWPos.xz*2.6)*uRain*exT*.7); float pf = .05+.95*pow(clamp(1.+dot(pV,pN),0.,1.),4.); vec3 pr = reflect(pV,pN); outgoingLight = mix(outgoingLight, uFogCol*(1.2+1.6*vnoise(pr.xz/(pr.y+.3)*2.)) + uFlash*.4, puddle*pf); }' : ''}${emissive}\noutgoingLight = min(max(outgoingLight, vec3(0.)), vec3(40.));\n#include <opaque_fragment>`);
     s.fragmentShader = f;

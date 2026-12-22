@@ -122,6 +122,7 @@ function step(dt) {
   time += dt; U.uTime.value = time; for (const a of [...anims]) { a.t = Math.min(1, a.t + dt / a.T); a.f(a.t); if (a.t >= 1) anims.splice(anims.indexOf(a), 1); }
   bloomK = damp(bloomK, blooms / NF(), .8, dt); post.glow = state === 'menu' ? .7 : bloomK; W.motes.mat.uniforms.uGlow.value = bloomK; W.sky.uniforms.uGlow.value = bloomK; weather.finale = blooms === NF(); weather.update(dt, camera, fly.pos); const wc = weather.c;
   sun.intensity = (5.0 + 1.3 * bloomK) * wc.sun; hemi.intensity = (1.85 + .35 * bloomK) * wc.hemi; hemi.color.setRGB(lerp(.33, .40, wc.cloud), lerp(.62, .50, wc.cloud), lerp(.65, .56, wc.cloud)); post.mComp.uniforms.uFogK.value = wc.fog; post.mComp.uniforms.uShaftK.value = wc.shaft; W.motes.mat.uniforms.uGlow.value *= 1 - wc.rain;
+  W.motes.meshes[0].visible = !(indoor > .4 && wc.snow > .05);   // drifting dust would look like snow falling indoors
   const f = post.mFinal.uniforms;
   if (state === 'menu') { tMenu += dt; post.mComp.uniforms.uAll.value = 1; fly.sync(dt); const a = W.menuCam + Math.sin(tMenu * .12) * .07, r = 2.25 * Math.max(1, 1.25 / camera.aspect), p = fly.pos; camera.position.set(p.x + Math.sin(a) * r, p.y + .16 + Math.sin(tMenu * .17) * .04, p.z + Math.cos(a) * r);
     menuPan = damp(menuPan, ui.screen === 'menu' || ui.screen === 'loading' ? 0 : .62 * Math.min(1, camera.aspect / 1.6), 4, dt); camera.lookAt(p.x - Math.cos(a) * menuPan, p.y + .30 * r / 2.25, p.z + Math.sin(a) * menuPan);   // settings and controls: slide the flower to the right, clear of the text
