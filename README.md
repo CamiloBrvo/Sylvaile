@@ -12,7 +12,7 @@ Vole librement, pose-toi où tu veux, et réveille douze grandes fleurs pour ram
 
 ## Le jeu
 
-- **Trois papillons** au choix : Monarque, Grand Sylvain, Échiquier
+- **Huit papillons** au choix : Monarque, Grand Sylvain, Échiquier, Paon-du-jour, Machaon, Morpho bleu, Citron, Apollon
 - **Douze fleurs à réveiller**, de quatre espèces : échinacée, coquelicot, tournesol et nénuphar
 - **Une cabane à visiter**, avec son feu de cheminée
 - **Atterrissage libre** sur les arbres, rochers, plantes, lanternes et au sol, puis marche à leur surface
