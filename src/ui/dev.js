@@ -120,7 +120,6 @@ function hud() {
   ui.setProgress(woken, TOTAL, species);
   ui.setPrompt('Se poser sur le tronc', 'E');
   ui.setFlight({ speed01: 0.6, landed: false });
-  ui.setCompass(0.7, 23, 'Coquelicot');
   ui.setHint('F : suivre le parfum');
   ui.setWeather(weather);
   ui.toast('Une fleur s’éveille', 'La lumière revient sur la clairière');

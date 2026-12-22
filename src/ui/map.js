@@ -1,6 +1,6 @@
 // The naturalist's map: a notebook page in ink and watercolour, drawn on two canvases.
-// The page (paper, forest, water, paths) is painted once per data set and window size;
-// only the flowers and the player are redrawn, and only when they move.
+// The page and the land are painted once per data set and window size; the land sits on its own
+// sheet, larger than the screen, so the mouse can zoom and drag it. Flowers, pin and player are drawn on top.
 import { SPECIES, speciesId, drawFlower } from './flowers.js';
 
 const INK = '#3b2f22';
@@ -234,8 +234,12 @@ function land(g, L, data) {
     halo(g, 'la cabane', x, y + 24 * s, `italic ${Math.round(15 * u)}px ${DISPLAY}`);
   }
 
-  // compass rose
+}
+
+function rose(g, L) {
+  const { cx, cy, r } = L.map, u = L.ph / 600;
   g.save(); g.translate(cx + r * 0.86, cy - r * 0.84); g.scale(u, u);
+  g.beginPath(); g.arc(0, -8, 38, 0, TAU); g.fillStyle = 'rgba(233,223,196,.82)'; g.fill();
   g.strokeStyle = INK; g.fillStyle = INK; g.lineWidth = 1;
   g.beginPath(); g.arc(0, 0, 15, 0, TAU); g.stroke();
   for (let i = 0; i < 4; i++) {
@@ -280,7 +284,7 @@ function column(g, L) {
   g.beginPath(); g.moveTo(x, at + 14 * u); g.bezierCurveTo(x + col.w * 0.3, at + 9 * u, x + col.w * 0.55, at + 19 * u, x + col.w * 0.86, at + 12 * u); g.stroke();
 
   // legend
-  at = y + ph * 0.45;
+  at = y + ph * 0.40;
   const row = (label, icon) => {
     g.save(); icon(x + 14 * u, at); g.restore();
     g.fillStyle = INK; g.textAlign = 'left'; g.textBaseline = 'middle';
@@ -297,29 +301,52 @@ function column(g, L) {
   row('sentier', (ix, iy) => line(ix, iy, '#704c28', 1.8, [6, 5]));
   row('ruisseau', (ix, iy) => line(ix, iy, 'rgba(84,140,172,.85)', 6));
 
-  g.fillStyle = SEPIA; g.textAlign = 'left'; g.textBaseline = 'alphabetic';
-  g.font = `italic ${Math.round(18 * u)}px ${DISPLAY}`;
-  g.fillText('Tab : fermer', x, y + ph * 0.93);
 }
 
-export function createMap(parent) {
+// Where the player asked to go: a ring in ink around the place, and a needle.
+function pinMark(g, x, y, u) {
+  g.save(); g.translate(x, y); g.scale(u, u); g.lineCap = 'round';
+  g.strokeStyle = 'rgba(240,232,208,.95)'; g.lineWidth = 5; g.beginPath(); g.ellipse(0, 0, 9, 5, 0, 0, TAU); g.stroke();
+  g.strokeStyle = '#a63a2a'; g.lineWidth = 1.8; g.beginPath(); g.ellipse(0, 0, 9, 5, 0, 0, TAU); g.stroke();
+  g.beginPath(); g.moveTo(0, 0); g.lineTo(3, -20); g.strokeStyle = INK; g.lineWidth = 1.6; g.stroke();
+  g.beginPath(); g.arc(3.6, -23, 5.4, 0, TAU); g.fillStyle = '#b8432f'; g.fill(); g.strokeStyle = INK; g.lineWidth = 1.2; g.stroke();
+  g.beginPath(); g.arc(2, -24.6, 1.4, 0, TAU); g.fillStyle = 'rgba(255,240,220,.85)'; g.fill();
+  g.restore();
+}
+
+const MAX_ZOOM = 4;
+
+/** @param on.select called with {x, z} or {index} when a place is clicked, null when the pin is taken away; on.close asks to fold the map */
+export function createMap(parent, on = {}) {
   const el = document.createElement('div');
   el.className = 'map';
-  el.setAttribute('role', 'img');
-  el.setAttribute('aria-label', 'Carte de la forêt. Tab : fermer.');
+  el.setAttribute('role', 'dialog');
+  el.setAttribute('aria-label', 'Carte de la forêt');
   el.setAttribute('aria-hidden', 'true');
+  el.inert = true;
   const base = document.createElement('canvas');
   const live = document.createElement('canvas');
-  el.append(base, live);
+  const tools = document.createElement('div');
+  tools.className = 'map-tools';
+  tools.innerHTML = `
+    <p>Molette pour zoomer, glisser pour déplacer. Clique une fleur ou un endroit pour t’y faire guider.</p>
+    <div><button type="button" data-map="in" aria-label="Zoomer">+</button><button type="button" data-map="out" aria-label="Dézoomer">−</button><button type="button" data-map="me">Me trouver</button></div>
+    <button type="button" data-map="close">Fermer <kbd>Tab</kbd></button>`;
+  const tip = document.createElement('div');
+  tip.className = 'map-tip';
+  el.append(base, live, tools, tip);
   parent.appendChild(el);
 
   let data = null;
   let state = { player: null, flowers: [] };
   let L = null;
+  let sheet = null;    // the land, painted at twice the screen size
   let open = false;
   let dirty = true;    // the page needs repainting
   let signature = '';
   let paintTimer = 0;
+  const view = { z: 1, x: 0, y: 0, tz: 1, tx: 0, ty: 0 };   // current and wanted zoom and centre (page pixels from the middle of the land)
+  let hover = null, drag = null, raf = 0;
 
   function paint() {
     const w = innerWidth, h = innerHeight;
@@ -330,58 +357,82 @@ export function createMap(parent) {
     const g = base.getContext('2d');
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     paper(g, L, seeded(3));
-    if (data) land(g, L, data);
     column(g, L);
+    if (data) {
+      const side = L.map.r * 2, k = Math.min(dpr * 2, 2600 / side);
+      sheet = document.createElement('canvas'); sheet.width = sheet.height = Math.round(side * k);
+      const t = sheet.getContext('2d'); t.setTransform(k, 0, 0, k, 0, 0);
+      land(t, { ph: L.ph, map: { cx: L.map.r, cy: L.map.r, r: L.map.r } }, data);
+    }
+    const u = L.ph / 600;
+    Object.assign(tools.style, { left: `${L.col.x + 4 * u}px`, top: `${L.y + L.ph * 0.68}px`, width: `${L.col.w}px`, fontSize: `${15 * u}px` });
     dirty = false;
     signature = '';
   }
 
+  const scale = () => (L.map.r * 0.94) / (data?.radius || 60);
+  const toPage = (x, z) => [L.map.cx + (x * scale() - view.x) * view.z, L.map.cy + (z * scale() - view.y) * view.z];
+  const toWorld = (px, py) => [((px - L.map.cx) / view.z + view.x) / scale(), ((py - L.map.cy) / view.z + view.y) / scale()];
+  const clampView = () => { view.tz = Math.max(1, Math.min(MAX_ZOOM, view.tz)); const m = L.map.r * (1 - 1 / view.tz); view.tx = Math.max(-m, Math.min(m, view.tx)); view.ty = Math.max(-m, Math.min(m, view.ty)); };
+  const visible = () => (state.flowers || []).map((f, index) => ({ ...f, index })).filter((f) => f.state === 'awake' || f.state === 'seen');
+  const inside = (px, py) => Math.abs(px - L.map.cx) < L.map.r && Math.abs(py - L.map.cy) < L.map.r;
+
   function drawLive() {
     if (!open || !L) return;
-    const { flowers = [], player } = state;
+    const { flowers = [], player, pin } = state;
     const { cx, cy, r } = L.map;
     const u = L.ph / 600;
-    const k = (r * 0.94) / (data?.radius || 60);
-    const at = (x, z) => [cx + x * k, cy + z * k];
-    const shown = flowers.filter((f) => f.state === 'awake' || f.state === 'seen');
-    const me = player ? at(player.x, player.z) : null;
-    const next = `${shown.map((f) => `${f.state}${f.species}${f.label}${Math.round(f.x)},${Math.round(f.z)}`).join('|')}#${flowers.length}#${me ? `${Math.round(me[0] * 2)},${Math.round(me[1] * 2)},${Math.round(player.yaw * 40)}` : ''}`;
+    const shown = visible();
+    const me = player ? toPage(player.x, player.z) : null;
+    const next = `${shown.map((f) => `${f.state}${f.species}${f.label}${Math.round(f.x)},${Math.round(f.z)}`).join('|')}#${flowers.length}#${me ? `${Math.round(me[0] * 2)},${Math.round(me[1] * 2)},${Math.round(player.yaw * 40)}` : ''}#${view.z.toFixed(3)},${view.x.toFixed(1)},${view.y.toFixed(1)}#${pin ? `${pin.x},${pin.z}` : ''}#${hover?.index}`;
     if (next === signature) return;
     signature = next;
     const g = live.getContext('2d');
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.clearRect(0, 0, live.width, live.height);
     g.setTransform(L.dpr, 0, 0, L.dpr, 0, 0);
+    g.save();
+    g.beginPath(); g.rect(cx - r, cy - r, r * 2, r * 2); g.clip();
+    if (sheet) { const s = r * 2 * view.z; g.imageSmoothingQuality = 'high'; g.drawImage(sheet, cx - r * view.z - view.x * view.z, cy - r * view.z - view.y * view.z, s, s); }
+    const grow = 1 + (view.z - 1) * 0.16;   // symbols grow a little, never as much as the land
 
-    const spots = shown.map((f) => ({ f, p: at(f.x, f.z) }));
+    const spots = shown.map((f) => ({ f, p: toPage(f.x, f.z) }));
     for (const { p: [x, y] } of spots) { // a patch of bare paper under each flower
-      const glow = g.createRadialGradient(x, y, 0, x, y, 22 * u);
+      const q = 22 * u * grow, glow = g.createRadialGradient(x, y, 0, x, y, q);
       glow.addColorStop(0.35, 'rgba(240,232,208,.95)'); glow.addColorStop(1, 'rgba(240,232,208,0)');
-      g.fillStyle = glow; g.fillRect(x - 22 * u, y - 22 * u, 44 * u, 44 * u);
+      g.fillStyle = glow; g.fillRect(x - q, y - q, q * 2, q * 2);
     }
-    for (const { f, p } of spots) drawFlower(g, speciesId(f.species), f.state, p[0], p[1], 0.82 * u);
+    for (const { f, p } of spots) {
+      if (hover?.index === f.index) { g.strokeStyle = '#a63a2a'; g.lineWidth = 1.6 * u; g.beginPath(); g.arc(p[0], p[1], 17 * u * grow, 0, TAU); g.stroke(); }
+      drawFlower(g, speciesId(f.species), f.state, p[0], p[1], 0.82 * u * grow);
+    }
 
     // Labels of awake flowers: first free side among below, above, right, left.
     const size = Math.round(14.5 * u);
     const font = `italic ${size}px ${DISPLAY}`;
-    const boxes = spots.map(({ p }) => [p[0] - 14 * u, p[1] - 14 * u, p[0] + 14 * u, p[1] + 16 * u]);
-    const cost = (b) => boxes.reduce((s, o) => s + Math.max(0, Math.min(b[2], o[2]) - Math.max(b[0], o[0])) * Math.max(0, Math.min(b[3], o[3]) - Math.max(b[1], o[1])), 0);
+    const o = 14 * u * grow;
+    const boxes = spots.map(({ p }) => [p[0] - o, p[1] - o, p[0] + o, p[1] + o + 2 * u]);
+    const cost = (b) => boxes.reduce((s, q) => s + Math.max(0, Math.min(b[2], q[2]) - Math.max(b[0], q[0])) * Math.max(0, Math.min(b[3], q[3]) - Math.max(b[1], q[1])), 0)
+      + 40 * (Math.max(0, cx - r - b[0]) + Math.max(0, b[2] - cx - r));
     g.font = font;
     for (const { f, p: [x, y] } of spots) {
       if (f.state !== 'awake') continue;
       const text = f.label || SPECIES[speciesId(f.species)].name;
       const w = g.measureText(text).width;
-      const options = [[x, y + 24 * u], [x, y - 23 * u], [x + 17 * u + w / 2, y], [x - 17 * u - w / 2, y], [x, y + 39 * u], [x, y - 38 * u]]
+      const options = [[x, y + o + 10 * u], [x, y - o - 9 * u], [x + o + 3 * u + w / 2, y], [x - o - 3 * u - w / 2, y], [x, y + o + 25 * u], [x, y - o - 24 * u]]
         .map(([tx, ty]) => ({ tx, ty, b: [tx - w / 2, ty - size / 2, tx + w / 2, ty + size / 2] }));
-      const best = options.reduce((a, o) => (cost(o.b) < cost(a.b) ? o : a));
+      const best = options.reduce((a, q) => (cost(q.b) < cost(a.b) ? q : a));
       boxes.push(best.b);
       halo(g, text, best.tx, best.ty, font);
     }
+    if (pin) pinMark(g, ...toPage(pin.x, pin.z), 1.1 * u);
     if (me) arrow(g, me[0], me[1], Math.PI - (player.yaw || 0), 1.15 * u);
+    if (view.z < 1.05) rose(g, L);
+    g.restore();
 
     if (flowers.length) {
       const awake = flowers.filter((f) => f.state === 'awake').length;
-      const tx = L.col.x + 4 * u, ty = L.y + L.ph * 0.29;
+      const tx = L.col.x + 4 * u, ty = L.y + L.ph * 0.27;
       g.fillStyle = INK; g.textAlign = 'left'; g.textBaseline = 'alphabetic';
       g.font = `${Math.round(17 * u)}px ${TEXT}`;
       g.fillText(`${awake} fleur${awake > 1 ? 's' : ''} réveillée${awake > 1 ? 's' : ''}`, tx, ty);
@@ -390,7 +441,58 @@ export function createMap(parent) {
     }
   }
 
-  const refresh = () => { paint(); drawLive(); };
+  /* ---------- mouse ---------- */
+  function animate() {
+    raf = 0; if (!open) return;
+    const ease = drag ? 1 : 0.24; let moving = false;
+    for (const [a, b] of [['z', 'tz'], ['x', 'tx'], ['y', 'ty']]) { const d = view[b] - view[a]; view[a] = Math.abs(d) < 0.002 ? view[b] : view[a] + d * ease; moving ||= view[a] !== view[b]; }
+    drawLive(); if (moving) raf = requestAnimationFrame(animate);
+  }
+  const wake = () => { raf ||= requestAnimationFrame(animate); };
+  function zoom(f, px = L.map.cx, py = L.map.cy) { // the point under the mouse stays under the mouse
+    const dx = px - L.map.cx, dy = py - L.map.cy, wx = view.tx + dx / view.tz, wy = view.ty + dy / view.tz;
+    view.tz = Math.max(1, Math.min(MAX_ZOOM, view.tz * f)); view.tx = wx - dx / view.tz; view.ty = wy - dy / view.tz; clampView(); wake();
+  }
+  function flowerAt(px, py) {
+    let best = null, bd = 18 * (L.ph / 600) * (1 + (view.z - 1) * 0.16);
+    if (inside(px, py)) for (const f of visible()) { const [x, y] = toPage(f.x, f.z), d = Math.hypot(x - px, y - py); if (d < bd) { bd = d; best = f; } }
+    return best;
+  }
+  function point(e) {
+    hover = drag?.moved ? null : flowerAt(e.clientX, e.clientY);
+    const on = inside(e.clientX, e.clientY);
+    live.style.cursor = drag?.moved ? 'grabbing' : hover ? 'pointer' : on ? 'crosshair' : 'default';
+    tip.classList.toggle('is-on', !!hover);
+    if (hover) {
+      const p = state.player, m = p ? Math.round(Math.hypot(hover.x - p.x, hover.z - p.z)) : 0;
+      tip.innerHTML = '<strong></strong><span></span>';
+      tip.firstChild.textContent = SPECIES[speciesId(hover.species)].name; tip.lastChild.textContent = `${hover.label}, ${hover.state === 'awake' ? 'réveillée' : 'endormie'}, à ${m} m`;
+      const [x, y] = toPage(hover.x, hover.z); tip.style.left = `${Math.min(Math.max(x, 120), innerWidth - 120)}px`; tip.style.top = `${y - 26 * (L.ph / 600)}px`;
+    }
+    wake();
+  }
+  live.addEventListener('wheel', (e) => { e.preventDefault(); if (inside(e.clientX, e.clientY)) { zoom(Math.exp(-Math.max(-120, Math.min(120, e.deltaY * (e.deltaMode ? 30 : 1))) * 0.0035), e.clientX, e.clientY); tip.classList.remove('is-on'); } }, { passive: false });
+  live.addEventListener('pointerdown', (e) => { if (e.button || !inside(e.clientX, e.clientY)) return; drag = { x: e.clientX, y: e.clientY, tx: view.tx, ty: view.ty, moved: false }; try { live.setPointerCapture(e.pointerId); } catch { /* synthetic event */ } });
+  live.addEventListener('pointermove', (e) => {
+    if (drag) { const dx = e.clientX - drag.x, dy = e.clientY - drag.y; if (drag.moved || Math.hypot(dx, dy) > 5) { drag.moved = true; view.tx = drag.tx - dx / view.tz; view.ty = drag.ty - dy / view.tz; clampView(); } }
+    point(e);
+  });
+  live.addEventListener('pointerup', (e) => {
+    const d = drag; drag = null; if (!d || d.moved) { point(e); return; }
+    const f = flowerAt(e.clientX, e.clientY), pin = state.pin && toPage(state.pin.x, state.pin.z);
+    if (pin && Math.hypot(pin[0] - e.clientX, pin[1] - 10 - e.clientY) < 20) { on.select?.(null); return; }
+    if (f) { if (f.state !== 'awake') on.select?.({ index: f.index }); return; }
+    const [x, z] = toWorld(e.clientX, e.clientY); if (Math.hypot(x, z) < (data?.radius || 60) - 2) on.select?.({ x, z });
+  });
+  live.addEventListener('pointercancel', () => { drag = null; });
+  live.addEventListener('pointerleave', () => { hover = null; tip.classList.remove('is-on'); wake(); });
+  tools.addEventListener('click', (e) => {
+    const act = e.target.closest('[data-map]')?.dataset.map; if (!act) return; e.target.closest('button').blur();
+    if (act === 'in') zoom(1.6); else if (act === 'out') zoom(1 / 1.6); else if (act === 'close') on.close?.();
+    else if (state.player) { view.tz = Math.max(view.tz, 2.2); view.tx = state.player.x * scale(); view.ty = state.player.z * scale(); clampView(); wake(); }
+  });
+
+  const refresh = () => { paint(); clampView(); drawLive(); };
   // Paint ahead of time (while loading) so that the first opening does not stutter.
   const schedule = () => { clearTimeout(paintTimer); paintTimer = setTimeout(() => (open ? refresh() : paint()), open ? 0 : 60); };
   const onResize = () => { if (open) refresh(); };
@@ -405,11 +507,13 @@ export function createMap(parent) {
       if (on === open) return;
       open = on;
       el.classList.toggle('is-open', on);
+      el.inert = !on;
       el.setAttribute('aria-hidden', String(!on));
-      if (on) { signature = ''; refresh(); }
+      if (on) { signature = ''; hover = drag = null; tip.classList.remove('is-on'); Object.assign(view, { z: 1, x: 0, y: 0, tz: 1, tx: 0, ty: 0 }); refresh(); }
     },
-    update(s) { if (s) state = s; drawLive(); },
+    update(s) { if (s) state = s; if (!raf) drawLive(); },
     get open() { return open; },
-    dispose() { removeEventListener('resize', onResize); clearTimeout(paintTimer); el.remove(); },
+    get view() { return { ...view, toPage }; },
+    dispose() { removeEventListener('resize', onResize); clearTimeout(paintTimer); cancelAnimationFrame(raf); el.remove(); },
   };
 }

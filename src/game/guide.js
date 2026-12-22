@@ -22,11 +22,8 @@ export class Guide {
   /** Reads the current set of flowers. */
   place() { this.W.flowers.forEach((f, i) => { this.at.array.set([f.top.x, f.top.y, f.top.z, 0], i * 4); this.col.array.set(TINT[f.species] ?? TINT.coneflower, i * 3); }); this.at.needsUpdate = this.col.needsUpdate = true; }
   nearest(pos) { let b = null, d = 1e9; for (const f of this.W.flowers) if (!f.bloomed) { const D = f.top.distanceTo(pos); if (D < d) { d = D; b = f; } } return b; }
-  goal(pos) { if (this.target?.bloomed) this.target = null; return this.target ?? this.nearest(pos); }
-  /** where to head for right now: flowers inside the cabin are reached through its door */
-  heading(pos, f) { return f.inside && !this.W.inside(pos) && this.W.door ? this.W.door : f.top; }
   scent(pos, time) {
-    const f = this.nearest(pos); if (!f) return null; this.target = f; const way = [pos.clone()]; if (this.W.inside(pos) && !f.inside && this.W.door) way.push(this.W.door.clone()); if (f.inside && !this.W.inside(pos) && this.W.door) way.push(this.W.door.clone()); way.push(f.top.clone().add(V(0, .25, 0)));
+    if (this.pin?.flower?.bloomed) this.pin = null; const f = this.pin?.flower ?? this.pin ?? this.nearest(pos); if (!f) return null; this.target = f; const way = [pos.clone()]; if (this.W.inside(pos) && !f.inside && this.W.door) way.push(this.W.door.clone()); if (f.inside && !this.W.inside(pos) && this.W.door) way.push(this.W.door.clone()); way.push(f.top.clone().add(V(0, .25, 0)));
     const pts = [], L = way.slice(1).reduce((a, p, i) => a + p.distanceTo(way[i]), 0), step = Math.max(.6, L / 70); let last = way[0].clone();
     for (let i = 1; i < way.length; i++) { const a = way[i - 1], b = way[i], n = Math.max(2, Math.ceil(a.distanceTo(b) / step)); for (let k = 0; k < n; k++) { const t = k / n, p = a.clone().lerp(b, t), indoor = this.W.inside(p); if (!indoor) { const near = Math.min(k, n - k) * step, g = Math.max(this.W.sample(p.x, p.z), this.W.water.level); p.y = Math.max(p.y, g + Math.min(1.7, .4 + near * .3)); for (let j = 0; j < 3; j++) { const h = this.W.closest(p, 1); if (h && near > 1.5) p.addScaledVector(h.normal, 1.05 - h.distance); } } p.lerp(last, .3); last = p.clone(); pts.push(p); } } pts.push(way.at(-1));
     const curve = new THREE.CatmullRomCurve3(pts), p = V(), span = Math.min(1, 62 / Math.max(L, 1)); for (let i = 0; i < this.N; i++) { const k = i / (this.N - 1); curve.getPoint(k * span, p); this.tp.array.set([p.x, p.y, p.z, k], i * 4); } this.tp.needsUpdate = true;
@@ -36,6 +33,7 @@ export class Guide {
   update(dt, pos, time, on) {
     if (this.trail.visible && time > this.until) this.trail.visible = false; this.beacon.visible = on;
     this.W.flowers.forEach((f, i) => { const want = f.bloomed || f.inside ? 0 : f === this.target ? 1.5 : 1, v = this.at.array[i * 4 + 3]; this.at.array[i * 4 + 3] = v + (want - v) * Math.min(1, dt * 1.6); }); this.at.needsUpdate = true;
+    if (this.pin && !this.pin.flower && Math.hypot(this.pin.top.x - pos.x, this.pin.top.z - pos.z) < 3.5) { this.pin = null; this.trail.visible = false; this.on.arrived?.(); }
     // one line-of-sight test per frame is enough
     const f = this.W.flowers[this.tick++ % this.W.flowers.length]; if (on && f && !f.seen) { const d = f.top.clone().add(V(0, .3, 0)).sub(pos), D = d.length(); if (D < 26) { const h = this.W.raycast(pos, d.divideScalar(D), D - .7); if (!h) { f.seen = true; if (!f.bloomed) this.on.seen?.(f); } } }
   }

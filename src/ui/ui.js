@@ -186,11 +186,6 @@ export function createUI({ root, butterflies = [], settings = {} }) {
       <svg viewBox="0 0 120 40"><path class="track" d="M4 34C28 8 74 2 116 14"/><path class="value" pathLength="1" d="M4 34C28 8 74 2 116 14"/></svg>
       <span class="flight-state"></span>
     </div>
-    <div class="compass" aria-hidden="true">
-      <svg viewBox="-12 -12 24 24"><path d="M0 -10L8 5Q4 2.5 0 2.5T-8 5Z"/></svg>
-      <span></span>
-      <em></em>
-    </div>
     <p class="nudge" role="status"><kbd></kbd><span></span></p>
     <div class="sky" role="status" aria-label="Météo"><p></p><p></p></div>
     <p class="prompt" aria-live="polite"><kbd></kbd><span></span></p>
@@ -204,7 +199,7 @@ export function createUI({ root, butterflies = [], settings = {} }) {
   const $$ = (s) => [...el.querySelectorAll(s)];
   const screens = Object.fromEntries($$('.screen').map((s) => [s.dataset.screen, s]));
   for (const s of Object.values(screens)) { s.inert = true; s.setAttribute('aria-hidden', 'true'); }
-  const map = createMap(el);
+  const map = createMap(el, { select: (p) => emit('mapselect', p), close: () => emit('mapclose') });
   el.insertBefore(el.querySelector('.map'), el.querySelector('.fade'));
 
   /* ---------- screens ---------- */
@@ -474,21 +469,8 @@ export function createUI({ root, butterflies = [], settings = {} }) {
     }
   }
 
-  const compass = $('.compass');
-  function setCompass(angleRad, distance, label = '') {
-    if (angleRad == null || !Number.isFinite(angleRad)) { compass.classList.remove('is-on'); return; }
-    // 0 = straight ahead (top of screen), positive = to the right. The marker rides an inner ellipse.
-    const sin = Math.sin(angleRad), cos = Math.cos(angleRad);
-    const x = 50 + sin * 43;
-    const y = 50 - cos * (cos > 0 ? 43 : 21);
-    compass.style.left = `${x.toFixed(2)}%`;
-    compass.style.top = `${y.toFixed(2)}%`;
-    compass.querySelector('svg').style.transform = `rotate(${angleRad}rad)`;
-    compass.querySelector('span').textContent = Number.isFinite(distance) ? `${Math.round(distance)} m` : '';
-    const name = compass.querySelector('em');
-    if (name.textContent !== (label || '')) name.textContent = label || '';
-    compass.classList.add('is-on');
-  }
+  // A bird is after the butterfly: the edges of the view darken and warm up until it is over.
+  function setDanger(on) { $('.danger').classList.toggle('is-on', !!on); }
 
   // Two stacked layers: the new weather fades in while the old one fades out.
   const weatherBox = $('.sky');
@@ -577,12 +559,12 @@ export function createUI({ root, butterflies = [], settings = {} }) {
     setPrompt,
     toast,
     setFlight,
-    setCompass,
     setHint,
     setMapData(data) { map.setData(data); },
     showMap,
     updateMap(state) { map.update(state); },
     get mapOpen() { return map.open; },
+    get mapView() { return map.view; },
     setQualityInfo(text) { $('.quality-info').textContent = text ?? ''; },
     setWeather,
     setSetting(key, value) { setSetting(key, value, true); },

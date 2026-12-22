@@ -71,8 +71,11 @@ function bloom(f) {
 function applyWeather(v) { settings.weather = v; weather.set(v); }
 function cycleWeather() { const v = WEATHERS[(WEATHERS.indexOf(weather.id) + 1) % WEATHERS.length]; applyWeather(v); ui.setSetting?.('weather', v); save(); }
 function hint(t, s = 3) { ui.setHint?.(t); hintT = s; }
-function scent() { if (state !== 'play' || mapOpen) return; const f = guide.scent(fly.pos, time); if (!f) return; scentUsed = true; audio.play('scent'); hint(`Le parfum mène vers : ${SPECIES_FR[f.species].toLowerCase()}`, 5); }
-function toggleMap(v = !mapOpen) { if (v && state !== 'play') return; if (v === mapOpen) return; mapOpen = v; clearKeys(); ui.showMap?.(v); audio.play('map'); }
+function scent(fromMap) { if (state !== 'play' || mapOpen && fromMap !== true) return; const f = guide.scent(fly.pos, time); if (!f) return; scentUsed = true; audio.play('scent'); hint(f.species ? `Le parfum mène vers : ${SPECIES_FR[f.species].toLowerCase()}` : 'Le pollen mène vers ton repère', 5); }
+function toggleMap(v = !mapOpen) { if (v && state !== 'play') return; if (v === mapOpen) return; mapOpen = v; clearKeys(); ui.showMap?.(v); audio.play('map'); if (v) { ui.updateMap?.(mapState()); document.exitPointerLock?.(); } else if (state === 'play') lock(); }
+function pickOnMap(p) { // a click on the map: follow a flower, or put a pin anywhere
+  if (!p) { guide.pin = guide.target = null; guide.trail.visible = false; audio.play('click'); return; } const flower = p.index === undefined ? null : W.flowers[p.index];
+  if (flower) guide.pin = { flower }; else { const y = Math.max(W.sample(p.x, p.z), W.water.at(p.x, p.z)), top = new THREE.Vector3(p.x, y + 1.2, p.z); guide.pin = { top, inside: W.inside(top) }; } scent(true); }
 const action = () => { if (state !== 'play' || mapOpen) return; fly.toggle(); };
 
 function bindInput() {
@@ -83,14 +86,14 @@ function bindInput() {
   canvas.addEventListener('mousedown', e => { if (state !== 'play') return; if (document.pointerLockElement === canvas) { if (e.button === 0) action(); } else { drag = true; lock(); } });
   addEventListener('mouseup', () => drag = false);
   addEventListener('mousemove', e => { if (state !== 'play' || mapOpen || !(document.pointerLockElement === canvas || drag)) return; const s = .0021 * settings.sensitivity; fly.look(clamp(e.movementX, -160, 160) * s, clamp(e.movementY, -160, 160) * s * (settings.invertY ? -1 : 1)); });
-  document.addEventListener('pointerlockchange', () => { if (!document.pointerLockElement && mapOpen) { toggleMap(false); return; } if (!document.pointerLockElement && state === 'play' && !Q.has('test')) { pause(); ui.showPause(); } });
+  document.addEventListener('pointerlockchange', () => { if (!document.pointerLockElement && mapOpen) return; if (!document.pointerLockElement && state === 'play' && !Q.has('test')) { pause(); ui.showPause(); } });
   addEventListener('blur', clearKeys); addEventListener('resize', resize);
 }
 function pause() { if (state !== 'play') return; state = 'pause'; clearKeys(); document.exitPointerLock?.(); }
 function bindUI() {
   const go = async fn => { await ui.fade(true, 450); fn(); await ui.fade(false, 900); };
   ui.on('play', () => { audio.unlock(); lock(); go(start); }); ui.on('select', id => { audio.unlock(); setSpecies(id); W.motes.burst(fly.pos, 26, .7, 1.4, [1, .8, .5]); });
-  ui.on('pause', pause); ui.on('resume', () => { state = 'play'; audio.setScene('game'); lock(); }); ui.on('menu', () => go(() => { toMenu(); ui.showMenu(); }));
+  ui.on('mapselect', pickOnMap); ui.on('mapclose', () => toggleMap(false)); ui.on('pause', pause); ui.on('resume', () => { state = 'play'; audio.setScene('game'); lock(); }); ui.on('menu', () => go(() => { toMenu(); ui.showMenu(); }));
   ui.on('setting', (k, v) => { settings[k] = v; save(); audio.setVolumes(settings); if (k === 'weather') applyWeather(v); if (k === 'quality') { tier = v === 'auto' ? guessTier(renderer) : v; if (v === 'auto') autoTier = null; save(); gov.reset(); resize(); qNote(); } }); ui.on('uisound', n => audio.play(n));
   addEventListener('pointerdown', () => audio.unlock(), { once: true }); addEventListener('keydown', () => audio.unlock(), { once: true });
 }
@@ -104,8 +107,6 @@ function hud(dt) {
   const t = fly.target; ui.setFlight({ speed01: fly.speed01, landed: fly.landed });
   if (fly.landed) ui.setPrompt("S'envoler", 'E'); else if (t && fly.mode === 'fly' && (t.kind !== 0 || t.distance < 1.7)) ui.setPrompt(t.flower && !t.flower.bloomed ? 'Réveiller la fleur' : t.kind >= 0 ? `Se poser · ${KINDS[t.kind][1].toLowerCase()}` : 'Se poser', 'E'); else ui.setPrompt(null);
   if (hintT > 0 && (hintT -= dt) <= 0) ui.setHint?.(null);
-  const best = guide.goal(fly.pos);
-  if (best) { const bd = best.top.distanceTo(fly.pos); _v.copy(guide.heading(fly.pos, best)).sub(fly.pos); let a = fly.yaw - Math.atan2(_v.x, _v.z); ui.setCompass(Math.atan2(Math.sin(a), Math.cos(a)), bd, SPECIES_FR[best.species]); } else ui.setCompass(null, 0);
 }
 function marker() { const tt = state === 'play' && fly.mode === 'fly' ? fly.target : null, t = tt && (tt.kind !== 0 || tt.distance < 1.7) ? tt : null, m = W.marker; m.material.opacity = damp(m.material.opacity, t ? .55 : 0, 10, 1 / 60); m.visible = m.material.opacity > .02; if (t) { m.position.copy(t.point).addScaledVector(t.normal, .03); m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), t.normal); m.scale.setScalar((t.flower ? .34 : .22) * (1 + .08 * Math.sin(time * 4))); } }
 function blob() { // soft projected shadow of the player along the sun direction (the real shadow map is baked once)
@@ -115,7 +116,7 @@ let fire = 0, indoor = 0, autoTier = saved.autoTier ?? null;
 function cabin(dt) { // the single player light moves to the hearth when the butterfly is near it
   const a = W.anchor.fire; if (!a) return; indoor = damp(indoor, W.inside(fly.pos) ? 1 : 0, 3, dt); const D = fly.pos.distanceTo(a); fire = smoothstep(16 - D, 0, 13); if (indoor < .01) { lamp.distance = 7; lamp.color.set(0xfff0d8); return; }
   const fl = 1 + .16 * Math.sin(time * 11) + .10 * Math.sin(time * 23.7 + 1) + .07 * Math.sin(time * 5.1); const c0 = W.layout.cabin; _v.set(c0[0] - a.x, 0, c0[1] - a.z).normalize().multiplyScalar(1.5).add(a); _v.y += .9; lamp.position.lerp(_v, indoor); lamp.distance = lerp(7, 17, indoor); lamp.color.setRGB(1, lerp(.94, .44, indoor), lerp(.85, .13, indoor)); lamp.intensity = lerp(.7, 8.5 * fl, indoor); }
-const mapState = () => ({ player: { x: fly.pos.x, z: fly.pos.z, yaw: fly.yaw }, flowers: W.flowers.map(f => ({ x: f.top.x, z: f.top.z, label: f.label, species: f.species, state: f.bloomed ? 'awake' : f.seen || f === guide.target ? 'seen' : 'hidden' })) });
+const mapState = () => ({ player: { x: fly.pos.x, z: fly.pos.z, yaw: fly.yaw }, pin: guide.pin ? (p => ({ x: p.x, z: p.z }))((guide.pin.flower ?? guide.pin).top) : null, flowers: W.flowers.map(f => ({ x: f.top.x, z: f.top.z, label: f.label, species: f.species, state: f.bloomed ? 'awake' : f.seen || f === guide.target ? 'seen' : 'hidden' })) });
 function step(dt) {
   time += dt; U.uTime.value = time; for (const a of [...anims]) { a.t = Math.min(1, a.t + dt / a.T); a.f(a.t); if (a.t >= 1) anims.splice(anims.indexOf(a), 1); }
   bloomK = damp(bloomK, blooms / NF(), .8, dt); post.glow = state === 'menu' ? .7 : bloomK; W.motes.mat.uniforms.uGlow.value = bloomK; W.sky.uniforms.uGlow.value = bloomK; weather.finale = blooms === NF(); weather.update(dt, camera, fly.pos); const wc = weather.c;
@@ -128,7 +129,7 @@ function step(dt) {
   else { if (state === 'play') { stats.t += dt; fly.gust = weather.gust; fly.update(dt, keys); hud(dt); if (mapOpen) ui.updateMap?.(mapState()); } else if (state === 'end') fly.update(dt, keys);
     f.uDof.value = damp(f.uDof.value, fly.landed ? .55 * QUAL[tier].dof : 0, 3, dt); f.uFocus.value = camera.position.distanceTo(fly.pos); }
   title.update(dt, camera, state === 'menu' && ui.screen === 'menu', camera.position.distanceTo(fly.pos) + .5);
-  U.uPlayer.value.copy(fly.pos); lamp.position.copy(fly.pos).lerp(camera.position, .75); lamp.position.y += .3; lamp.intensity = damp(lamp.intensity, state === 'menu' ? 0 : fly.landed ? 1.1 : .7, 3, dt); cabin(dt); guide.update(dt, fly.pos, time, state === 'play'); marker(); blob(); updateOthers(dt);
+  U.uPlayer.value.copy(fly.pos); lamp.position.copy(fly.pos).lerp(camera.position, .75); lamp.position.y += .3; lamp.intensity = damp(lamp.intensity, state === 'menu' ? 0 : fly.landed ? 1.1 : .7, 3, dt); cabin(dt); guide.update(dt, fly.pos, time, state === 'play'); marker(); blob(); updateOthers(dt); camera.updateMatrixWorld();
   const st = W.layout.stream; let wd = Math.hypot(fly.pos.x - W.layout.pool[0], fly.pos.z - W.layout.pool[1]) - 8; for (const [x, z] of st) wd = Math.min(wd, Math.hypot(fly.pos.x - x, fly.pos.z - z)); wd = Math.max(wd, 0) + Math.max(0, fly.pos.y - 2) * .7;
   audio.update(dt, { speed01: state === 'play' ? fly.speed01 : 0, flap01: state === 'play' || state === 'end' ? bf[species].flap01 : 0, landed: fly.landed || state === 'menu', water01: smoothstep(22 - wd, 0, 22), blooms01: bloomK, timeOfDay01: .5, rain01: wc.rain, wind01: clamp((wc.wind - 1) / 2.1, 0, 1), storm01: wc.storm, snow01: wc.snow, fire01: fire, indoor01: indoor, shelter01: weather.shelter });
 }
@@ -147,6 +148,7 @@ async function init() {
   const sd = new THREE.Vector3(...W.layout.sun); U.uSunDir.value.copy(sd); sun.position.copy(sd).multiplyScalar(170); const sc = sun.shadow.camera; sc.left = sc.bottom = -108; sc.right = sc.top = 108; sc.near = 20; sc.far = 330; sun.castShadow = true; sun.shadow.mapSize.set(QUAL[loadTier].shadow, QUAL[loadTier].shadow); sun.shadow.bias = -.0006; sun.shadow.normalBias = .05; sun.shadow.radius = 1.6;
   post = new Post(renderer, scene, camera, sun, U); weather = new Weather(renderer, scene, post.overlay); post.weather = weather; weather.on.change = id => ui.setWeather?.(id); weather.on.thunder = far => audio.play('thunder', { distance01: far });
   guide = new Guide(W, post.overlay, weather.u, U); guide.on.seen = f => { if (state !== 'play') return; audio.play('discover'); hint(`${SPECIES_FR[f.species]} endormie en vue`.replace('Coquelicot endormie', 'Coquelicot endormi').replace('Tournesol endormie', 'Tournesol endormi').replace('Nénuphar endormie', 'Nénuphar endormi'), 3.5); };
+  guide.on.arrived = () => { if (state === 'play') hint('Tu es arrivé à ton repère', 3); };
   const ring = new THREE.Mesh(new THREE.RingGeometry(.86, 1, 48), new THREE.MeshBasicMaterial({ color: 0xffe9b8, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide })); W.marker = ring; scene.add(ring);
   const cv = Object.assign(document.createElement('canvas'), { width: 64, height: 64 }), cx = cv.getContext('2d'), gr = cx.createRadialGradient(32, 32, 2, 32, 32, 31); gr.addColorStop(0, '#000f'); gr.addColorStop(1, '#0000'); cx.fillStyle = gr; cx.fillRect(0, 0, 64, 64);
   W.blob = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(cv), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 })); scene.add(W.blob);

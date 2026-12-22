@@ -181,7 +181,7 @@
 /* ---------- HUD ---------- */
 .ui .hud .blooms { position: absolute; top: 1.3em; left: 1.6em; display: flex; gap: .15em; }
 .ui .hud .blooms .flower { width: 2.7em; height: 2.7em; }
-/* more than eight flowers: two short rows, so the top centre stays free for the compass */
+/* more than eight flowers: two short rows */
 .ui .hud .blooms.many { display: grid; grid-template-columns: repeat(var(--cols), max-content); gap: .1em .15em; top: 1em; }
 .ui .hud .blooms.many .flower { width: 2.2em; height: 2.2em; }
 .ui .hud .hint { position: absolute; top: 1.7em; right: 1.8em; color: var(--ink-soft); font-size: .95em; }
@@ -194,12 +194,7 @@
 .ui .flight svg { transition: opacity .4s; }
 .ui .flight-state { display: block; margin-top: -.3em; font: italic 400 1.15em var(--display); text-align: right; }
 
-.ui .compass { position: absolute; left: 50%; top: 7%; translate: -50% -50%; display: flex; flex-direction: column; align-items: center; opacity: 0; transition: opacity .5s, left .12s linear, top .12s linear; }
-.ui .compass.is-on { opacity: .9; }
-.ui .compass svg { width: 2.2em; height: 2.2em; fill: var(--cone); filter: drop-shadow(0 0 4px rgba(var(--deep), .9)); }
-.ui .compass span { font-size: 1em; font-weight: 500; text-shadow: 0 0 6px rgba(var(--deep), .95), 0 1px 3px rgba(var(--deep), .9); font-variant-numeric: tabular-nums; white-space: nowrap; }
 
-.ui .compass em { font: italic 400 1.12em/1.1 var(--display); white-space: nowrap; text-shadow: 0 0 6px rgba(var(--deep), .95), 0 1px 3px rgba(var(--deep), .9); }
 
 .ui .nudge { position: absolute; left: 50%; bottom: calc(6.5% + 3.1em); translate: -50% 0; display: flex; align-items: center; gap: .6em; white-space: nowrap; font: italic 400 1.2em/1.3 var(--display); color: var(--ink); opacity: 0; transition: opacity .5s var(--ease); }
 .ui .nudge.is-on { opacity: 1; }
@@ -215,7 +210,7 @@
 .ui .toast-title { font: italic 400 2.4em/1.15 var(--display); }
 .ui .toast-sub { margin-top: .2em; font-size: 1.1em; color: var(--ink-soft); }
 
-/* weather: bottom right, mirrors the flight gauge; the compass never goes that low near the edges */
+/* weather: bottom right, mirrors the flight gauge */
 .ui .hud .sky { position: absolute; right: 1.8em; bottom: 1.5em; display: grid; justify-items: end; }
 .ui .hud .sky p { grid-area: 1 / 1; position: relative; display: flex; align-items: center; gap: .55em; white-space: nowrap; font: italic 400 1.25em/1 var(--display); opacity: 0; transition: opacity .9s var(--ease); }
 .ui .hud .sky p.is-on { opacity: 1; }
@@ -228,6 +223,19 @@
 .ui .map.is-open { visibility: visible; opacity: 1; transition: opacity .3s var(--ease), visibility 0s; }
 .ui .map canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 .ui.map-open .hud { opacity: 0; }
+.ui .map.is-open { pointer-events: auto; text-shadow: none; }
+.ui .map canvas:first-child { pointer-events: none; }
+.ui .map-tools { position: absolute; color: #3b2f22; line-height: 1.3; display: grid; gap: .8em; justify-items: start; }
+.ui .map-tools p { color: #7b5a36; }
+.ui .map-tools div { display: flex; gap: .45em; }
+.ui .map-tools button { font: 500 1em/1 var(--text); color: #3b2f22; text-shadow: none; padding: .5em .7em; border-radius: .3em; background: rgba(123, 90, 54, .14); cursor: pointer; transition: background .15s; }
+.ui .map-tools button:hover { background: rgba(123, 90, 54, .3); }
+.ui .map-tools button:focus-visible { outline: 2px solid #a63a2a; }
+.ui .map-tools kbd { color: #3b2f22; border-color: rgba(59, 47, 34, .5); background: none; margin-left: .3em; }
+.ui .map-tip { position: absolute; translate: -50% -100%; padding: .5em .8em; border-radius: .35em; background: #3b2f22; color: #f3ead2; display: grid; text-align: center; white-space: nowrap; opacity: 0; transition: opacity .12s; pointer-events: none; text-shadow: none; }
+.ui .map-tip.is-on { opacity: 1; }
+.ui .map-tip strong { font: italic 400 1.25em/1.2 var(--display); }
+.ui .map-tip span { font-size: .95em; color: #d9c9a4; }
 
 .ui .fade { position: absolute; inset: 0; background: #030a07; opacity: 0; transition: opacity .6s ease; }
 .ui .fade.is-black { opacity: 1; pointer-events: auto; }
@@ -263,5 +271,4 @@
 
 /* legibility over bright sky: soft local shade, never a box */
 .ui .toast::before { content: ''; position: absolute; inset: -90% -35%; z-index: -1; background: radial-gradient(closest-side, rgba(var(--deep), .5), rgba(var(--deep), 0)); pointer-events: none; }
-.ui .compass::before { content: ''; position: absolute; inset: -60% -70%; z-index: -1; background: radial-gradient(closest-side, rgba(var(--deep), .5), rgba(var(--deep), 0)); }
 .ui .hud::before { content: ''; position: absolute; inset: 0 0 auto; height: 16%; z-index: -1; background: linear-gradient(rgba(var(--deep), .42), rgba(var(--deep), 0)); }
