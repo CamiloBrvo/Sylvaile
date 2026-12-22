@@ -23,6 +23,17 @@ const CONTROLS = [
   [['Échap'], 'Pause'],
 ];
 
+// The loading screen: the clearing of the menu, asleep, whose colours come back as the game loads (picture taken by tools/loading-art.mjs).
+const ART = `${import.meta.env?.BASE_URL ?? '/'}loading.jpg`;
+const TRAIL = 'M4 40C50 8 92 10 128 32S206 60 246 34S330 4 396 22';
+const TIPS = [
+  'Les fleurs changent de place à chaque partie.',
+  'Ouvre la carte et clique sur une fleur pour suivre son parfum.',
+  'Un geai t’a repéré ? Pose-toi, il te perdra de vue.',
+  'Vole doucement près des biches, elles ne fuiront pas.',
+  'Par temps d’orage, les grands arbres abritent du vent.',
+];
+
 const SLIDERS = [
   ['master', 'Volume général', 0, 1, 0.05],
   ['music', 'Musique', 0, 1, 0.05],
@@ -83,13 +94,17 @@ export function createUI({ root, butterflies = [], settings = {} }) {
   el.innerHTML = `
   <div class="shade" aria-hidden="true"></div>
 
-  <section class="screen loading" data-screen="loading" aria-label="Chargement">
+<section class="screen loading" data-screen="loading" aria-label="Chargement">
+    <img class="asleep" src="${ART}" alt=""><img class="awake" src="${ART}" alt="">
+    <p class="wordmark" aria-hidden="true">Sylvaile</p>
     <div class="loading-box">
-      ${flowerSVG('loading-flower')}
-      <h1 class="wordmark">Sylvaile</h1>
-      <p class="loading-text" role="status">La forêt s’éveille…</p>
-      <div class="loading-line" role="progressbar" aria-label="Chargement" aria-valuemin="0" aria-valuemax="100"><i></i></div>
+      <p class="loading-text" role="status">La forêt s’éveille</p>
+      <div class="loading-line" role="progressbar" aria-label="Chargement" aria-valuemin="0" aria-valuemax="100">
+        <svg viewBox="0 0 400 60" aria-hidden="true"><path class="track" d="${TRAIL}"/><path class="value" pathLength="1" d="${TRAIL}"/></svg>
+        <span class="flyer"><i></i><i></i></span>
+      </div>
     </div>
+    <p class="loading-tip">${TIPS[Math.floor(Math.random() * TIPS.length)]}</p>
   </section>
 
   <section class="screen menu" data-screen="menu" aria-label="Menu principal">
@@ -516,20 +531,16 @@ export function createUI({ root, butterflies = [], settings = {} }) {
     });
   }
 
-  const loadingPetals = $$('.loading-flower .petal');
+  const loadingScreen = screens.loading, trail = $('.loading-line .value'), flyer = $('.flyer');
   function setLoading(p) {
     const v = Math.max(0, Math.min(1, p || 0));
     if (current !== 'loading') show('loading');
-    $('.loading-line i').style.transform = `scaleX(${v})`;
+    loadingScreen.style.setProperty('--p', v);
     $('.loading-line').setAttribute('aria-valuenow', Math.round(v * 100));
-    loadingPetals.forEach((petal, i) => {
-      const [c, o] = SPECIES.coneflower.petals[i];
-      petal.style.transform = `rotate(${c + (o - c) * v}deg) scale(${0.35 + 0.65 * v})`;
-    });
-    const open = Math.max(0, Math.min(1, (v - 0.15) / 0.5));
-    $('.loading-flower .bud').style.opacity = 1 - open;
-    $('.loading-flower .cone').style.opacity = open;
-    $('.loading-flower .seeds').style.opacity = open;
+    trail.style.strokeDashoffset = 1 - v;
+    const length = trail.getTotalLength(), at = trail.getPointAtLength(length * v), next = trail.getPointAtLength(Math.min(length, length * v + 4));
+    flyer.style.left = `${at.x / 4}%`; flyer.style.top = `${at.y / 0.6}%`;
+    flyer.style.rotate = `${Math.atan2(next.y - at.y, next.x - at.x + 0.01) * 57.3 + 90}deg`;
   }
 
   const fadeEl = $('.fade');

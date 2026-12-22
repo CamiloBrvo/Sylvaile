@@ -155,15 +155,28 @@
 .ui .flower.open .bud { opacity: 0; }
 .ui .flower.open .seeds { opacity: 1; }
 
-/* ---------- loading ---------- */
-.ui .loading { display: grid; place-items: center; background: radial-gradient(120% 90% at 50% 40%, #16342a, #07140f 75%); }
-.ui .loading-box { display: flex; flex-direction: column; align-items: center; gap: .9em; }
-.ui .loading-flower { width: 8em; height: 8em; }
-.ui .loading-flower :is(.petal, .cone, .seeds, .bud) { transition: transform .4s var(--ease), opacity .4s; }
-.ui .loading .wordmark { font-size: 4.4em; }
-.ui .loading-text { color: var(--ink-soft); }
-.ui .loading-line { width: 16em; height: 2px; background: rgba(241, 239, 224, .18); }
-.ui .loading-line i { display: block; height: 100%; background: var(--ink); transform: scaleX(0); transform-origin: 0 50%; transition: transform .3s; }
+/* ---------- loading: the clearing sleeps in grey, colour spreads from the flower ---------- */
+@property --p { syntax: '<number>'; inherits: true; initial-value: 0; }
+.ui .loading { --p: 0; background: #0a1512; transition: opacity .9s var(--ease), visibility 0s .9s, --p .7s var(--ease); }
+.ui .loading.is-active { transition: --p .7s var(--ease); }
+.ui .loading img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.ui .loading .asleep { filter: grayscale(.88) brightness(.36) contrast(1.05); }
+.ui .loading .awake { -webkit-mask-image: radial-gradient(circle at 50% 76%, #000 calc(var(--p) * 118vmax - 24vmax), transparent calc(var(--p) * 118vmax)); mask-image: radial-gradient(circle at 50% 76%, #000 calc(var(--p) * 118vmax - 24vmax), transparent calc(var(--p) * 118vmax)); }
+.ui .loading::after { content: ''; position: absolute; inset: 0; background: radial-gradient(ellipse 50% 60% at 0 100%, rgba(var(--deep), .9), rgba(var(--deep), 0)), radial-gradient(ellipse 44% 50% at 100% 100%, rgba(var(--deep), .85), rgba(var(--deep), 0)); }
+/* same place and size as the title standing in the 3D menu (src/world/title.js) */
+.ui .loading .wordmark { position: absolute; left: 50%; top: 31.5%; translate: -50% -50%; padding: 0; font-size: min(19.6vw, 36.2vh); line-height: 1; letter-spacing: 0; white-space: nowrap; color: #f4ecd0; opacity: calc(.34 + var(--p) * .6); z-index: 1; }
+.ui .loading-box { position: absolute; z-index: 1; left: clamp(36px, 6.5vw, 14em); bottom: 3.2em; width: 23em; }
+.ui .loading-text { font: italic 400 1.7em/1.2 var(--display); }
+.ui .loading-line { position: relative; margin-top: .5em; }
+.ui .loading-line svg { display: block; width: 100%; overflow: visible; }
+.ui .loading-line path { fill: none; stroke-linecap: round; }
+.ui .loading-line .track { stroke: rgba(241, 239, 224, .3); stroke-width: 2; stroke-dasharray: .1 8; }
+.ui .loading-line .value { stroke: var(--amber); stroke-width: 2.6; stroke-dasharray: 1 2; stroke-dashoffset: 1; transition: stroke-dashoffset .7s var(--ease); }
+.ui .flyer { position: absolute; left: 1%; top: 66%; width: 42px; height: 34px; translate: -50% -50%; rotate: 60deg; perspective: 6em; transition: left .7s var(--ease), top .7s var(--ease), rotate .7s; filter: drop-shadow(0 1px 3px rgba(var(--deep), .9)); }
+.ui .flyer i { position: absolute; left: 0; width: 21px; height: 34px; background: linear-gradient(200deg, #ffc46a, #e8842c 55%, #7a2f12); clip-path: path('M21 17C20 5 10 -1 3 1C-1 4 2 14 10 17C4 19 4 28 9 31C15 33 20 27 21 20Z'); transform-origin: 100% 50%; animation: flap .42s ease-in-out infinite alternate; }
+.ui .flyer i + i { scale: -1 1; }
+@keyframes flap { from { transform: rotateY(8deg); } to { transform: rotateY(68deg); } }
+.ui .loading-tip { position: absolute; z-index: 1; right: clamp(36px, 6.5vw, 14em); bottom: 3.4em; max-width: 21em; text-wrap: balance; text-align: right; color: var(--ink-soft); font-size: 1.15em; }
 
 /* ---------- HUD ---------- */
 .ui .hud .blooms { position: absolute; top: 1.3em; left: 1.6em; display: flex; gap: .15em; }
