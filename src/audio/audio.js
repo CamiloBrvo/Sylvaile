@@ -1,0 +1,443 @@
+// Procedural audio of Sylvaile: WebAudio only, no files.
+// timeOfDay01: 0 = night, 0.5 = noon, 1 = night. flap01: wing effort (0 still .. 1 hard).
+
+const clamp01 = (v) => Math.max(0, Math.min(1, Number.isFinite(v) ? v : 0));
+const rand = (a, b) => a + Math.random() * (b - a);
+const pick = (list) => list[(Math.random() * list.length) | 0];
+const hz = (midi) => 440 * Math.pow(2, (midi - 69) / 12);
+
+// D lydian
+const CHORDS = [
+  [50, 57, 64, 66], // Dadd9
+  [50, 56, 59, 64], // E/D (the lydian colour)
+  [47, 54, 57, 62], // Bm7
+  [43, 54, 57, 61], // Gmaj7(#11)
+  [45, 52, 61, 64], // A
+  [50, 57, 61, 66], // Dmaj7
+];
+const SCALE = [62, 64, 66, 69, 71, 74, 76, 78, 81, 83]; // D major pentatonic over two octaves
+
+export function createAudio({ context = null } = {}) {
+  let ctx = null;
+  let n = null;            // node graph
+  let timer = 0;
+  let suspendTimer = 0;
+  let scene = 'menu';
+  const volumes = { master: 0.8, music: 0.7, sfx: 0.8 };
+  const world = { speed01: 0, flap01: 0, landed: true, water01: 0, blooms01: 0, timeOfDay01: 0.5 };
+  const next = { chord: 0, pluck: 0, bird: 0, cricket: 0, gust: 0, bubble: 0, bell: 0 };
+  let chordIndex = 0;
+  let melodyPos = 4;
+  let lastUpdate = -1;
+
+  /* ---------- helpers ---------- */
+  const gain = (v = 0, dest) => { const g = ctx.createGain(); g.gain.value = v; if (dest) g.connect(dest); return g; };
+  const filter = (type, freq, q = 0.7, dest) => {
+    const f = ctx.createBiquadFilter(); f.type = type; f.frequency.value = freq; f.Q.value = q; if (dest) f.connect(dest); return f;
+  };
+  const panner = (pan, dest) => {
+    const p = ctx.createStereoPanner(); p.pan.value = pan; p.connect(dest); return p;
+  };
+  const glide = (param, value, tau = 0.08, t = ctx.currentTime) => param.setTargetAtTime(value, t, tau);
+
+  // Envelope that starts and ends exactly at zero, so it never clicks.
+  function envelope(param, t, peak, attack, hold, release) {
+    param.setValueAtTime(0, t);
+    param.linearRampToValueAtTime(peak, t + attack);
+    param.setValueAtTime(peak, t + attack + hold);
+    param.setTargetAtTime(0, t + attack + hold, release / 4);
+    param.linearRampToValueAtTime(0, t + attack + hold + release * 1.6);
+    return t + attack + hold + release * 1.6 + 0.02;
+  }
+  // Frees a whole voice once its source has stopped.
+  function release(source, ...nodes) {
+    source.onended = () => { source.disconnect(); nodes.forEach((x) => x.disconnect()); };
+  }
+  function osc(type, freq, t, stop, dest) {
+    const o = ctx.createOscillator();
+    o.type = type; o.frequency.setValueAtTime(freq, t); o.connect(dest); o.start(t); o.stop(stop);
+    return o;
+  }
+
+  function noiseBuffer(seconds, pink) {
+    const len = Math.floor(seconds * ctx.sampleRate);
+    const fadeLen = Math.floor(0.2 * ctx.sampleRate);
+    const raw = new Float32Array(len + fadeLen);
+    let b0 = 0, b1 = 0, b2 = 0;
+    for (let i = 0; i < raw.length; i++) {
+      const w = Math.random() * 2 - 1;
+      if (pink) {
+        b0 = 0.99765 * b0 + w * 0.099046; b1 = 0.963 * b1 + w * 0.2965164; b2 = 0.57 * b2 + w * 1.0526913;
+        raw[i] = (b0 + b1 + b2 + w * 0.1848) * 0.16;
+      } else raw[i] = w * 0.5;
+    }
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const out = buf.getChannelData(0);
+    out.set(raw.subarray(0, len));
+    for (let i = 0; i < fadeLen; i++) { // equal-power crossfade of the tail into the head: seamless loop
+      const k = (i / fadeLen) * Math.PI / 2;
+      out[i] = raw[i] * Math.sin(k) + raw[len + i] * Math.cos(k);
+    }
+    return buf;
+  }
+  function noiseLoop(buffer, dest) {
+    const s = ctx.createBufferSource(); s.buffer = buffer; s.loop = true; s.connect(dest);
+    s.start(0, Math.random() * buffer.duration * 0.9);
+    return s;
+  }
+
+  function impulse(seconds) {
+    const len = Math.floor(seconds * ctx.sampleRate);
+    const buf = ctx.createBuffer(2, len, ctx.sampleRate);
+    for (let c = 0; c < 2; c++) {
+      const d = buf.getChannelData(c);
+      let low = 0;
+      for (let i = 0; i < len; i++) {
+        const x = i / len;
+        const a = 0.85 - 0.7 * x; // the tail gets darker
+        low += a * ((Math.random() * 2 - 1) - low);
+        d[i] = low * Math.pow(1 - x, 3) * Math.min(1, i / (0.012 * ctx.sampleRate));
+      }
+    }
+    return buf;
+  }
+
+  /* ---------- graph ---------- */
+  function build() {
+    const g = {};
+    g.out = gain(0.9, ctx.destination);
+    g.limiter = ctx.createDynamicsCompressor();
+    Object.entries({ threshold: -12, knee: 6, ratio: 16, attack: 0.003, release: 0.3 })
+      .forEach(([k, v]) => { g.limiter[k].value = v; });
+    g.limiter.connect(g.out);
+    g.visibility = gain(1, g.limiter);
+    g.master = gain(volumes.master, g.visibility);
+    g.music = gain(volumes.music, g.master);
+    g.sfx = gain(volumes.sfx, g.master);
+
+    g.reverb = ctx.createConvolver(); g.reverb.buffer = impulse(3.4);
+    g.musicWet = gain(0.55, g.music);
+    g.sfxWet = gain(0.4, g.sfx);
+    g.reverb.connect(g.musicWet);
+    g.musicSend = gain(1, g.reverb);
+    g.sfxReverb = ctx.createConvolver(); g.sfxReverb.buffer = impulse(2.2);
+    g.sfxReverb.connect(g.sfxWet);
+    g.sfxSend = gain(1, g.sfxReverb);
+
+    g.scene = gain(1, g.music);       // music level per scene
+    g.scene.connect(g.musicSend);
+    g.ambience = gain(scene === 'menu' ? 0.6 : 1, g.sfx);
+    g.ambience.connect(g.sfxSend);
+
+    const pink = noiseBuffer(7, true);
+    const white = noiseBuffer(3, false);
+    g.white = white;
+
+    // wind: a low body and a leafy upper layer
+    g.windGain = gain(0.11, g.ambience);
+    g.windFilter = filter('lowpass', 480, 0.5, g.windGain);
+    noiseLoop(pink, g.windFilter);
+    g.leafGain = gain(0.012, g.ambience);
+    noiseLoop(pink, filter('bandpass', 2600, 0.6, g.leafGain));
+
+    // stream
+    g.water = gain(0, g.ambience);
+    g.waterLow = filter('bandpass', 520, 0.8, g.water);
+    g.waterHigh = filter('bandpass', 1900, 1.2, gain(0.5, g.water));
+    noiseLoop(pink, g.waterLow);
+    noiseLoop(white, gain(0.22, g.waterHigh));
+
+    // wing flutter: noise whose amplitude beats at wing rate
+    g.flutter = gain(0, g.sfx);
+    const beat = gain(0.5, g.flutter);
+    g.flutterLfo = ctx.createOscillator(); g.flutterLfo.type = 'sine'; g.flutterLfo.frequency.value = 8;
+    g.flutterLfo.connect(gain(0.5, beat.gain)); g.flutterLfo.start();
+    noiseLoop(pink, filter('highpass', 180, 0.5, filter('lowpass', 850, 0.8, beat)));
+
+    // air rush
+    g.air = gain(0, g.sfx);
+    g.airFilter = filter('bandpass', 500, 0.7, g.air);
+    noiseLoop(pink, g.airFilter);
+    return g;
+  }
+
+  /* ---------- instruments ---------- */
+  function pad(midi, t, dur, level) {
+    const env = gain(0, n.scene);
+    const lp = filter('lowpass', 700 + world.blooms01 * 900, 0.4, env);
+    const stop = envelope(env.gain, t, level, 3.2, Math.max(0, dur - 3.2), 4);
+    const a = osc('triangle', hz(midi), t, stop, lp); a.detune.value = -5;
+    const b = osc('sine', hz(midi), t, stop, lp); b.detune.value = 6;
+    release(a, lp, env); release(b);
+  }
+  function kalimba(midi, t, level, pan = rand(-0.5, 0.5), bus = n.scene) {
+    const p = panner(pan, bus);
+    const env = gain(0, p);
+    const stop = envelope(env.gain, t, level, 0.006, 0, 1.6);
+    const a = osc('sine', hz(midi), t, stop, env);
+    const hiEnv = gain(0, p);
+    const hiStop = envelope(hiEnv.gain, t, level * 0.12, 0.004, 0, 0.18);
+    const b = osc('sine', hz(midi) * 3.01, t, hiStop, hiEnv);
+    release(a, env); release(b, hiEnv);
+    setTimeoutDisconnect(a, p);
+  }
+  function harp(midi, t, level, pan = rand(-0.6, 0.6), bus = n.scene) {
+    const p = panner(pan, bus);
+    const env = gain(0, p);
+    const lp = filter('lowpass', 3200, 0.5, env);
+    lp.frequency.setValueAtTime(3200, t);
+    lp.frequency.setTargetAtTime(600, t, 0.35);
+    const stop = envelope(env.gain, t, level, 0.01, 0, 2.4);
+    const a = osc('triangle', hz(midi), t, stop, lp);
+    release(a, lp, env);
+    setTimeoutDisconnect(a, p);
+  }
+  // Also free the panner of a voice once it has ended.
+  function setTimeoutDisconnect(source, node) {
+    const previous = source.onended;
+    source.onended = () => { previous?.(); node.disconnect(); };
+  }
+
+  // Filtered noise burst with a moving cutoff.
+  function swish(t, { from, to, dur, level, type = 'bandpass', q = 0.9, bus = n.sfx }) {
+    const env = gain(0, bus);
+    const f = filter(type, from, q, env);
+    f.frequency.setValueAtTime(from, t);
+    f.frequency.exponentialRampToValueAtTime(to, t + dur);
+    const s = ctx.createBufferSource(); s.buffer = n.white; s.loop = true; s.connect(f);
+    const stop = envelope(env.gain, t, level, dur * 0.35, 0, dur * 0.55);
+    s.start(t, Math.random()); s.stop(stop);
+    release(s, f, env);
+  }
+
+  /* ---------- forest life ---------- */
+  function chirpNote(t, f0, f1, dur, level, dest) {
+    const env = gain(0, dest);
+    const stop = envelope(env.gain, t, level, dur * 0.3, dur * 0.25, dur * 0.3);
+    const o = osc('sine', f0, t, stop, env);
+    o.frequency.exponentialRampToValueAtTime(f1, t + dur);
+    release(o, env);
+    return o;
+  }
+  function bird(t) {
+    const distance = Math.random();
+    const out = gain(1 - distance * 0.6, panner(rand(-0.9, 0.9), n.ambience));
+    const lp = filter('lowpass', 7000 - distance * 4200, 0.5, out);
+    const level = 0.035;
+    const base = rand(2100, 3600);
+    const species = (Math.random() * 4) | 0;
+    let end = t;
+    if (species === 0) { // quick rising chirps
+      const count = 2 + ((Math.random() * 4) | 0);
+      for (let i = 0; i < count; i++) { chirpNote(end, base * rand(0.9, 1.05), base * rand(1.25, 1.5), rand(0.05, 0.09), level, lp); end += rand(0.11, 0.18); }
+    } else if (species === 1) { // trill
+      const count = 8 + ((Math.random() * 8) | 0);
+      for (let i = 0; i < count; i++) { chirpNote(end, base * 1.25, base, 0.04, level * 0.7 * (1 - i / (count * 1.6)), lp); end += 0.062; }
+    } else if (species === 2) { // two-tone whistle
+      const f = rand(1500, 2300);
+      chirpNote(end, f * 1.19, f * 1.17, 0.28, level, lp); end += 0.38;
+      chirpNote(end, f, f * 0.98, 0.42, level, lp); end += 0.45;
+    } else { // warble
+      const count = 4 + ((Math.random() * 5) | 0);
+      for (let i = 0; i < count; i++) { const d = rand(0.06, 0.14); chirpNote(end, base * rand(0.8, 1.35), base * rand(0.8, 1.35), d, level * 0.8, lp); end += d + rand(0.01, 0.05); }
+    }
+    const tail = osc('sine', 20, t, end + 0.6, gain(0)); // silent marker to free the bus
+    release(tail, lp, out);
+  }
+  function cricket(t, level) {
+    const p = panner(rand(-0.95, 0.95), n.ambience);
+    const env = gain(0, p);
+    const f = rand(3900, 4600);
+    const pulses = 3 + ((Math.random() * 3) | 0);
+    env.gain.setValueAtTime(0, t);
+    for (let i = 0; i < pulses; i++) {
+      const at = t + i * 0.034;
+      env.gain.linearRampToValueAtTime(level, at + 0.008);
+      env.gain.linearRampToValueAtTime(0, at + 0.026);
+      env.gain.setValueAtTime(0, at + 0.033);
+    }
+    const o = osc('sine', f, t, t + pulses * 0.034 + 0.02, env);
+    release(o, env, p);
+  }
+
+  /* ---------- scheduler ---------- */
+  function schedule(now, horizon) {
+    const end = now + horizon;
+    const b = world.blooms01;
+    const night = Math.abs(world.timeOfDay01 - 0.5) * 2;
+    for (const k of Object.keys(next)) if (next[k] < now) next[k] = now + (k === 'chord' ? 0.05 : rand(0.3, 1.5));
+
+    while (next.chord < end) {
+      const t = next.chord;
+      const chord = CHORDS[chordIndex];
+      chord.forEach((m, i) => pad(m, t + i * 0.12, 9, 0.028));
+      if (b > 0.2) pad(chord[0] - 12, t, 9, 0.02 + 0.02 * b);
+      if (b > 0.45) { pad(chord[2] + 12, t + 1.5, 7, 0.012); pad(chord[3] + 12, t + 2.5, 6, 0.01); }
+      chordIndex = Math.random() < 0.2 ? (Math.random() * CHORDS.length) | 0 : (chordIndex + 1) % CHORDS.length;
+      next.chord += 8.5;
+    }
+    while (next.pluck < end) {
+      const t = next.pluck;
+      // a wandering melody, small steps, many rests
+      melodyPos = Math.max(0, Math.min(SCALE.length - 1, melodyPos + pick([-2, -1, -1, 1, 1, 2, 3, -3])));
+      if (Math.random() < 0.34 + 0.4 * b) {
+        const voice = Math.random() < 0.65 ? kalimba : harp;
+        voice(SCALE[melodyPos], t, rand(0.05, 0.09));
+        if (Math.random() < 0.12 + 0.25 * b) harp(SCALE[Math.max(0, melodyPos - 3)], t + 0.36, 0.04);
+      }
+      next.pluck += pick([0.72, 0.72, 1.44, 0.36, 2.16]);
+    }
+    while (next.bell < end) {
+      if (b > 0.65) kalimba(pick(SCALE) + 12, next.bell, 0.022 * b);
+      next.bell += rand(1.8, 4.5);
+    }
+    while (next.bird < end) {
+      if (Math.random() > night * 0.75) bird(next.bird);
+      next.bird += rand(1.2, 6.5) * (1.3 - 0.55 * b);
+    }
+    while (next.cricket < end) {
+      cricket(next.cricket, 0.0025 + 0.008 * night);
+      next.cricket += Math.random() < 0.8 ? rand(0.28, 0.55) : rand(1.5, 4);
+    }
+    while (next.gust < end) {
+      const t = next.gust;
+      const strength = Math.random();
+      n.windGain.gain.setTargetAtTime(0.06 + 0.11 * strength, t, 1.6);
+      n.windFilter.frequency.setTargetAtTime(300 + 420 * strength, t, 1.8);
+      n.leafGain.gain.setTargetAtTime(0.005 + 0.022 * strength * strength, t, 1.2);
+      next.gust += rand(2.5, 6);
+    }
+    while (next.bubble < end) {
+      const t = next.bubble;
+      n.waterLow.frequency.setTargetAtTime(rand(380, 720), t, 0.06);
+      n.waterHigh.frequency.setTargetAtTime(rand(1400, 2600), t, 0.05);
+      if (world.water01 > 0.05 && Math.random() < 0.5) {
+        const f = rand(500, 1100);
+        chirpNote(t, f, f * 1.5, 0.05, 0.02 * world.water01, n.ambience);
+      }
+      next.bubble += rand(0.07, 0.2);
+    }
+  }
+
+  function startTimer() {
+    if (context || timer) return; // an injected (offline) context is scheduled by hand
+    timer = setInterval(() => { if (ctx.state === 'running') schedule(ctx.currentTime, 0.5); }, 120);
+    schedule(ctx.currentTime, 0.5);
+  }
+  function stopTimer() { clearInterval(timer); timer = 0; }
+
+  function onVisibility() {
+    if (!ctx) return;
+    clearTimeout(suspendTimer);
+    if (document.hidden) {
+      stopTimer();
+      n.visibility.gain.cancelScheduledValues(ctx.currentTime);
+      glide(n.visibility.gain, 0, 0.04);
+      suspendTimer = setTimeout(() => ctx.suspend(), 250);
+    } else {
+      ctx.resume().then(() => {
+        n.visibility.gain.cancelScheduledValues(ctx.currentTime);
+        glide(n.visibility.gain, 1, 0.3);
+        startTimer();
+      });
+    }
+  }
+
+  /* ---------- one-shots ---------- */
+  const sounds = {
+    hover(t) { kalimba(86, t, 0.025, 0, n.sfx); },
+    click(t) { kalimba(74, t, 0.09, -0.1, n.sfx); kalimba(81, t + 0.07, 0.07, 0.1, n.sfx); },
+    takeoff(t) {
+      swish(t, { from: 250, to: 1400, dur: 0.5, level: 0.14 });
+      for (let i = 0; i < 6; i++) swish(t + i * 0.07, { from: 420, to: 300, dur: 0.06, level: 0.12 * (1 - i / 8), type: 'lowpass' });
+    },
+    land(t) {
+      swish(t, { from: 900, to: 180, dur: 0.22, level: 0.12, type: 'lowpass' });
+      const env = gain(0, n.sfx);
+      const stop = envelope(env.gain, t, 0.12, 0.008, 0, 0.18);
+      const o = osc('sine', 150, t, stop, env);
+      o.frequency.exponentialRampToValueAtTime(70, t + 0.16);
+      release(o, env);
+      kalimba(69, t + 0.06, 0.04, 0, n.sfx);
+    },
+    bloom(t) {
+      [62, 66, 69, 73, 76, 80, 81].forEach((m, i) => harp(m, t + i * 0.11, 0.1, -0.5 + i * 0.16, n.sfx));
+      [86, 90, 93].forEach((m, i) => kalimba(m, t + 0.85 + i * 0.16, 0.05, rand(-0.5, 0.5), n.sfx));
+      [50, 57, 66].forEach((m) => padShot(m, t, 0.045));
+      swish(t, { from: 1200, to: 4200, dur: 1.4, level: 0.025 });
+    },
+    complete(t) {
+      [[50, 62, 66, 69], [52, 64, 68, 71], [50, 66, 69, 74, 78]].forEach((chord, c) => {
+        const at = t + c * 0.9;
+        chord.forEach((m, i) => harp(m, at + i * 0.09, 0.085, -0.4 + i * 0.2, n.sfx));
+        chord.slice(0, 3).forEach((m) => padShot(m, at, 0.04));
+      });
+      [81, 86, 90, 93, 98].forEach((m, i) => kalimba(m, t + 2.7 + i * 0.2, 0.05, rand(-0.6, 0.6), n.sfx));
+    },
+    boost(t) { swish(t, { from: 220, to: 1700, dur: 0.7, level: 0.16 }); },
+  };
+  function padShot(midi, t, level) {
+    const env = gain(0, n.sfx);
+    env.connect(n.sfxSend);
+    const stop = envelope(env.gain, t, level, 0.5, 0.8, 2.4);
+    const o = osc('triangle', hz(midi), t, stop, env);
+    release(o, env);
+  }
+
+  /* ---------- public ---------- */
+  return {
+    unlock() {
+      if (!ctx) {
+        const Ctx = globalThis.AudioContext || globalThis.webkitAudioContext;
+        if (!context && !Ctx) return Promise.resolve();
+        ctx = context || new Ctx({ latencyHint: 'interactive' });
+        n = build();
+        if (!context) document.addEventListener('visibilitychange', onVisibility);
+        startTimer();
+      }
+      if (!context && !document.hidden && ctx.state !== 'running') return ctx.resume();
+      return Promise.resolve();
+    },
+    setVolumes(v = {}) {
+      for (const k of Object.keys(volumes)) if (v[k] != null) volumes[k] = clamp01(v[k]);
+      if (n) for (const k of Object.keys(volumes)) glide(n[k].gain, volumes[k], 0.05);
+    },
+    setScene(name) {
+      scene = name === 'menu' ? 'menu' : 'game';
+      if (!n) return;
+      glide(n.ambience.gain, scene === 'menu' ? 0.6 : 1, 1);
+      glide(n.scene.gain, scene === 'menu' ? 1 : 0.82, 1);
+      if (scene === 'menu') for (const g of [n.flutter, n.air, n.water]) glide(g.gain, 0, 0.2);
+    },
+    update(dt, s = {}) {
+      for (const k of ['speed01', 'flap01', 'water01', 'blooms01', 'timeOfDay01']) if (s[k] != null) world[k] = clamp01(s[k]);
+      if (s.landed != null) world.landed = !!s.landed;
+      if (!n || ctx.state === 'closed') return;
+      const t = ctx.currentTime;
+      if (lastUpdate >= 0 && t - lastUpdate < 0.03 && t >= lastUpdate) return; // limit automation events
+      lastUpdate = t;
+      const inGame = scene === 'game';
+      const flap = inGame && !world.landed ? world.flap01 : 0;
+      const speed = inGame && !world.landed ? world.speed01 : 0;
+      glide(n.flutter.gain, flap * 0.16, 0.06);
+      glide(n.flutterLfo.frequency, 6 + 5 * flap, 0.1);
+      glide(n.air.gain, speed * speed * 0.2, 0.15);
+      glide(n.airFilter.frequency, 350 + 1100 * speed, 0.15);
+      glide(n.water.gain, (inGame ? world.water01 : 0) ** 1.4 * 0.22, 0.25);
+    },
+    play(name) {
+      if (!n || (!context && ctx.state !== 'running')) return;
+      sounds[name]?.(ctx.currentTime + 0.01);
+    },
+    /** Test hook: pre-schedule `seconds` of generative content (offline rendering). */
+    scheduleAhead(seconds) { if (n) schedule(ctx.currentTime, seconds); },
+    get context() { return ctx; },
+    dispose() {
+      stopTimer();
+      clearTimeout(suspendTimer);
+      document.removeEventListener('visibilitychange', onVisibility);
+      if (ctx && !context) ctx.close();
+      ctx = null; n = null;
+    },
+  };
+}
