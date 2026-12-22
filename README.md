@@ -4,20 +4,24 @@
 
 **Un petit jeu 3D contemplatif : tu es un papillon dans une vieille forêt endormie.**
 
-Vole librement, pose-toi où tu veux, et réveille douze grandes fleurs pour ramener la lumière. L'une d'elles attend dans la cabane du garde forestier. Pas de chronomètre, pas d'ennemi : juste la forêt.
+Vole librement, pose-toi où tu veux, et réveille douze grandes fleurs pour ramener la lumière. L'une d'elles attend dans la cabane du garde forestier. Pas de chronomètre ni de fin de partie brutale : au pire, un geai te bouscule un peu.
 
-![Vol au-dessus de la clairière](docs/vol.jpg)
-
-![L'intérieur de la cabane du garde forestier](docs/cabane.jpg)
+| | |
+|---|---|
+| ![Une biche, un lapin et un morpho bleu dans la clairière](docs/biche.jpg) | ![Un renard assis sur le sentier regarde passer un machaon](docs/renard.jpg) |
+| ![Un geai fond sur le papillon](docs/geai.jpg) | ![Un monarque sous l'orage](docs/orage.jpg) |
+| ![La carte de la forêt](docs/carte.jpg) | ![L'intérieur de la cabane du garde forestier](docs/cabane.jpg) |
 
 ## Le jeu
 
 - **Huit papillons** au choix : Monarque, Grand Sylvain, Échiquier, Paon-du-jour, Machaon, Morpho bleu, Citron, Apollon
-- **Douze fleurs à réveiller**, de quatre espèces : échinacée, coquelicot, tournesol et nénuphar
+- **Douze fleurs à réveiller**, de quatre espèces : échinacée, coquelicot, tournesol et nénuphar. Elles changent de place à chaque partie
+- **Des animaux** qui vivent leur vie : biches, renards et lapins, qui s'enfuient si tu fonces sur eux
+- **Des geais** à éviter : ils crient, puis attaquent seulement si tu restes trop près. Pose-toi ou accélère pour leur échapper
 - **Une cabane à visiter**, avec son feu de cheminée
 - **Atterrissage libre** sur les arbres, rochers, plantes, lanternes et au sol, puis marche à leur surface
 - **Une météo changeante** : éclaircie, brume, pluie, orage et neige
-- **De quoi s'orienter** : colonnes de lumière, traînée de pollen, boussole et carte
+- **De quoi s'orienter** : colonnes de lumière, traînée de pollen, et une carte à la souris (zoom, déplacement, clic pour se faire guider)
 - **Une forêt qui se réveille** : chaque fleur ouverte rend ses couleurs à la zone qui l'entoure
 - **Ambiance générée en direct** : rayons de soleil, brume, vent, cascade, musique et chants d'oiseaux
 
@@ -51,7 +55,7 @@ Ouvre ensuite http://localhost:5189.
 | `Maj` | Accélérer |
 | `E` ou clic | Se poser, s'envoler |
 | `F` | Suivre le parfum de la fleur la plus proche |
-| `Tab` | Ouvrir la carte |
+| `Tab` | Ouvrir la carte, à explorer à la souris |
 | `M` | Changer la météo |
 | `Échap` | Pause |
 
@@ -67,8 +71,8 @@ Le jeu tourne dans le navigateur avec [Three.js](https://threejs.org) et des sha
 |---|---|
 | `blender/` | Scripts de modélisation et fichiers `.blend` |
 | `public/` | Modèles, textures et niveau exportés |
-| `src/world/` | Forêt, matériaux, vent, eau et rendu |
-| `src/game/` | Vol, atterrissage, caméra et animation |
+| `src/world/` | Forêt, matériaux, fourrure, vent, eau et rendu |
+| `src/game/` | Vol, atterrissage, caméra, animaux et animation |
 | `src/ui/`, `src/audio/` | Menus et son |
 | `tools/` | Tests, captures et mesure des performances |
 
