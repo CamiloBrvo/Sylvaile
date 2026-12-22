@@ -133,7 +133,7 @@ export function gameMaterial(src, hasWind) {
   else if (n.startsWith('bark_') || n.startsWith('rock_')) m = patch(new rep({ ...base, ...full, color: new THREE.Color(1.25, 1.24, 1.22) }), { wind: hasWind, moss: n === 'rock_hearth' ? -.6 : n[0] === 'r' ? .14 : /rings|wood/.test(n) ? -.3 : .02 });
   else if (/^(wood_|fabric_|metal_)/.test(n)) m = patch(new rep({ ...base, ...full, side: src.side }), { wind: false, moss: /shingle|roof/.test(n) ? .06 : 0, key: 'cabin' });
   else if (n.startsWith('glass_')) m = patch(new THREE.MeshLambertMaterial({ ...base, transparent: true, opacity: Math.min(src.opacity ?? .3, .45), depthWrite: false, side: THREE.DoubleSide }), { key: 'glass' });
-  else if (n.startsWith('glow_')) m = patch(new THREE.MeshStandardMaterial({ ...base, emissive: n === 'glow_fire' ? 0xff8a1c : 0xffb45e, emissiveIntensity: n === 'glow_fire' ? 1.05 : 2.2, roughness: 1 }), { wind: hasWind });
+  else if (n.startsWith('glow_')) m = patch(new THREE.MeshStandardMaterial({ ...base, ...(n === 'glow_fire' ? { emissive: 0xffc890, emissiveMap: src.map, emissiveIntensity: 1.5 } : { emissive: 0xffb45e, emissiveIntensity: 2.2 }), roughness: 1 }), { wind: hasWind });
   else m = patch(new THREE.MeshLambertMaterial({ ...base, side: THREE.DoubleSide }), { wind: hasWind });
   m.name = n; cache.set(id, m); return m;
 }

@@ -287,7 +287,7 @@ def shake(a, b, xb, xt, sg, r, row):
 
 def framing():
     """rafters, purlins, trusses, barge boards"""
-    ys = np.linspace(YF + .12, YB - .12, 7 if G.LOD else 14)
+    ys = np.linspace(YF + .12, YB - .12, 6 if G.LOD else 14)
     for sg in (-1, 1):
         for y in ys:
             if sg < 0 and abs(y - CH_Y) < .85:
@@ -304,7 +304,7 @@ def framing():
             m = 2 if G.LOD else 5
             for i in range(m):
                 xa, xb = (EAVE + .05) * i / m, (EAVE + .05) * (i + 1) / m
-                f = lambda x: (sg * x, y, float(under(sg * max(x, 1e-6), y)) - .125)
+                f = lambda x: (sg * x, y, float(under(sg * max(x, 1e-6), y)) - .10)
                 board(f(xa), f(xb), (0, o, 0), .30, .055, "grey1", ch=.0 if G.LOD else .01, ends=(0, i == m - 1), seed=i, vary=.02)
         m = 1 if G.LOD else 3
         yy = np.linspace(YF, YB, m + 1)
@@ -359,7 +359,7 @@ def floor():
         x += w
     for y in (-6.86,) if G.LOD else (-6.86, -5.5):
         log((-5.6, y, .25), (5.6, y, .25), .115, n=7, seg=3, wob=.03)
-    for s in (-1, 1):
+    for s in () if G.LOD else (-1, 1):
         log((s * 5.4, -6.95, .24), (s * 5.4, -4.3, .24), .11, n=7, seg=3, wob=.03)
     for x in (-5.1, -2.8, -.6, 2.6, 5.1):
         stone((x, -7.0 + .02, .0), (1, 0, 0), (0, 0, 1), (0, -1, 0), .62, .50, .6, ("pier", x), bottom=False)
